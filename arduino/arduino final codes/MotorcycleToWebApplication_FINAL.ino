@@ -204,9 +204,9 @@ unsigned long lastTheftAlert = 0;
 const unsigned long THEFT_ALERT_COOLDOWN = 30000; // 30 seconds between SMS/Firebase alerts
 bool theftAlertSent = false;
 int theftDetectionCount = 0;
-int THEFT_DETECTION_REQUIRED = 5;                 // Filter: 5 pulses required within window (prevents single-bump false alarms)
+int THEFT_DETECTION_REQUIRED = 3;                 // Filter: 3 pulses required within window (catches any real tap/movement, filters single glitch)
 const unsigned long VIBRATION_DEBOUNCE = 35;       // 35ms debounce between pulses
-const unsigned long VIBRATION_WINDOW_MS = 1500;    // 1.5-second moving window to accumulate pulses
+const unsigned long VIBRATION_WINDOW_MS = 2500;    // 2.5-second moving window to accumulate pulses
 const unsigned long SIREN_SETTLE_MS = 2500;        // 2.5s quiet time after buzzer stops to prevent acoustic re-trigger
 unsigned long lastSirenStopTime = 0;              // Timestamp when buzzer last stopped
 unsigned long vibrationWindowStart = 0;
@@ -215,15 +215,12 @@ unsigned long lastVibrationTime = 0;
 int consecutiveVibrations = 0;
 
 // ── Hardware interrupt for vibration sensor ────────────────────────────────
-// The SW-420 fires a brief pulse (10-50ms). If the loop is blocked by HTTP
-// calls, digitalRead() misses it. An interrupt catches it instantly.
-volatile bool vibrationISRTriggered = false;
-volatile unsigned long vibrationISRTime = 0;
+// The SW-420 spring switch generates rapid pulse transitions on movement.
+// The ISR pulse accumulator captures EVERY bounce even during blocking HTTP calls.
+volatile int isrPulseCount = 0;
 
 void IRAM_ATTR onVibration() {
-  // Keep ISR minimal — no millis(), no Serial, no heap operations
-  // Debounce is handled in loop() handler
-  vibrationISRTriggered = true;
+  isrPulseCount++;
 }
 
 // ── Non-blocking buzzer state machine ─────────────────────────────────────
@@ -515,27 +512,13 @@ void setup() {
   sendMotorcycleHeartbeat(true);
   lastHeartbeat = millis();
 
-  // ✅ VIBRATION SENSOR: Enhanced baseline verification with diagnostic
-  delay(500);  // Let pin stabilize
+  // ✅ VIBRATION SENSOR: Baseline verification with diagnostic
+  delay(300);  // Let pin stabilize
   int baselineReading = digitalRead(vibrationSensorPin);
-  Serial.printf("\r\n[VIBRATION] 🔍 Enhanced sensor baseline check:\r\n");
-  Serial.printf("[VIBRATION] Pin %d reading: %s (INPUT_PULLUP mode)\r\n", 
-                vibrationSensorPin, baselineReading ? "HIGH" : "LOW");
-  Serial.printf("[VIBRATION] Expected: HIGH (pulled up), LOW on vibration\r\n");
-  
-  if (baselineReading == HIGH) {
-    Serial.println("[VIBRATION] ✅ Sensor ready (HIGH baseline with pull-up)");
-  } else {
-    Serial.println("[VIBRATION] ⚠️  WARNING: Sensor reading LOW - check wiring or sensor may be active!");
-  }
-  
-  // Test sensor 3 times
-  Serial.println("[VIBRATION] 🧪 Testing sensor 3 times...");
-  for (int i = 0; i < 3; i++) {
-    delay(500);
-    int testReading = digitalRead(vibrationSensorPin);
-    Serial.printf("[VIBRATION] Test %d: GPIO %d = %s\r\n", i+1, vibrationSensorPin, testReading ? "HIGH" : "LOW");
-  }
+  Serial.printf("\r\n[VIBRATION] 🔍 Sensor diagnostic on GPIO %d:\r\n", vibrationSensorPin);
+  Serial.printf("[VIBRATION] Baseline level: %s (Resting state)\r\n", baselineReading ? "HIGH" : "LOW");
+  Serial.println("[VIBRATION] Note: SW-420 triggers on dynamic vibration pulses (CHANGE interrupt).");
+  Serial.println("[VIBRATION] ✅ Vibration monitoring active — armed automatically when engine is stopped.");
 
   Serial.println("\r\n📋 SERIAL COMMANDS:");
   Serial.println("   START ENGINE / STOP ENGINE");
@@ -552,60 +535,72 @@ void loop() {
   // ── PRIORITY #0: Tick the siren (two-tone wail, loop-safe) ───────────────
   tickSiren();
 
-  // ── PRIORITY #1: Vibration detection (Interrupt + Windowed Multi-Pulse Filter) ───
-  int currentVib = digitalRead(vibrationSensorPin);
-  static int lastVibState = -1;
-  bool vibPinChanged = (lastVibState != -1 && currentVib != lastVibState);
-  lastVibState = currentVib;
-
-  bool movementDetected = (vibrationISRTriggered || vibPinChanged);
-  if (vibrationISRTriggered) vibrationISRTriggered = false;
-
+  // ── PRIORITY #1: Vibration detection (Interrupt Pulse Accumulator + Settle Suppression) ───
   unsigned long now = millis();
 
-  // Reset pulse accumulator if window has expired
-  if (now - vibrationWindowStart > VIBRATION_WINDOW_MS) {
+  // Atomically grab pulses captured by hardware interrupt
+  int newPulses = 0;
+  if (isrPulseCount > 0) {
+    noInterrupts();
+    newPulses = isrPulseCount;
+    isrPulseCount = 0;
+    interrupts();
+  }
+
+  // Siren suppression: ignore buzzer's own acoustic vibrations & chassis ringing
+  bool sirenSuppressed = sirenActive || (now - lastSirenStopTime < SIREN_SETTLE_MS);
+
+  // Expire sliding window if inactive
+  if (consecutiveVibrations > 0 && (now - vibrationWindowStart > VIBRATION_WINDOW_MS)) {
     consecutiveVibrations = 0;
-    vibrationWindowStart = now;
   }
 
   // Active ONLY when:
   // 1. Engine is STOPPED
   // 2. Anti-theft is ARMED
-  // 3. Siren is NOT already sounding (prevents acoustic feedback loop from buzzer vibration!)
-  // 4. Acoustic cooldown has elapsed since siren stopped (prevents ringing re-trigger)
-  if (!engineRunning && antiTheftArmed && !sirenActive && (now - lastSirenStopTime >= SIREN_SETTLE_MS)) {
-    if (movementDetected) {
-      if (now - lastVibrationTime >= VIBRATION_DEBOUNCE) {
-        lastVibrationTime = now;
-        consecutiveVibrations++;
+  // 3. Siren is NOT sounding & settle period has elapsed
+  if (!engineRunning && antiTheftArmed) {
+    if (sirenSuppressed) {
+      // Discard any pulses caused by buzzer sound vibration or acoustic settling
+      newPulses = 0;
+      consecutiveVibrations = 0;
+    } else if (newPulses > 0) {
+      if (consecutiveVibrations == 0) {
+        vibrationWindowStart = now;
+      }
+      consecutiveVibrations += newPulses;
+      lastVibrationTime = now;
 
-        Serial.printf("[ANTI-THEFT] Vibration pulse %d/%d (window: %lums)\r\n",
-                      consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart);
+      Serial.printf("[ANTI-THEFT] 🔔 Movement detected: +%d pulse(s) | Window total: %d/%d (window: %lu ms)\r\n",
+                    newPulses, consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart);
 
-        if (consecutiveVibrations >= THEFT_DETECTION_REQUIRED) {
-          Serial.printf("\r\n[ANTI-THEFT] MOVEMENT DETECTED (%d pulses on GPIO %d)! SOUNDING BUZZER & ALERTING GSM...\r\n",
-                        consecutiveVibrations, vibrationSensorPin);
+      if (consecutiveVibrations >= THEFT_DETECTION_REQUIRED) {
+        Serial.printf("\r\n🚨🚨🚨 [ANTI-THEFT] THEFT DETECTED (%d pulses on GPIO %d)! SOUNDING BUZZER & DISPATCHING GSM SMS... 🚨🚨🚨\r\n",
+                      consecutiveVibrations, vibrationSensorPin);
 
-          consecutiveVibrations = 0;  // Reset counter
-          startSiren();
+        consecutiveVibrations = 0;  // Reset counter
+        startSiren();
 
-          // Dispatch SMS via GSM module to emergency contacts and log to Firebase
-          if (now - lastTheftAlert >= THEFT_ALERT_COOLDOWN) {
-            Serial.println("[ANTI-THEFT] Dispatching GSM SMS to emergency contact + Firebase alert...");
-            triggerTheftAlert();
-            lastTheftAlert = now;
-            theftAlertSent = true;
-          } else {
-            Serial.printf("[ANTI-THEFT] Alert cooldown active (%lu s remaining)\r\n",
-                          (THEFT_ALERT_COOLDOWN - (now - lastTheftAlert)) / 1000);
-          }
+        // Dispatch SMS via GSM module to emergency contacts and log to Firebase
+        if (now - lastTheftAlert >= THEFT_ALERT_COOLDOWN) {
+          Serial.println("[ANTI-THEFT] 📱 Dispatching GSM SMS to emergency contact + Firebase alert...");
+          triggerTheftAlert();
+          lastTheftAlert = now;
+          theftAlertSent = true;
+        } else {
+          Serial.printf("[ANTI-THEFT] Alert cooldown active (%lu s remaining)\r\n",
+                        (THEFT_ALERT_COOLDOWN - (now - lastTheftAlert)) / 1000);
         }
       }
     }
-  } else {
-    // If suppressed (riding, disarmed, siren active, or settling), discard queued interrupts
-    if (vibrationISRTriggered) vibrationISRTriggered = false;
+  } else if (!engineRunning && !antiTheftArmed && newPulses > 0) {
+    // Grace period before arming: Show user in real-time that sensor IS reading data!
+    unsigned long graceRemaining = (millis() - engineOffTime < ARM_DELAY) ? (ARM_DELAY - (millis() - engineOffTime)) / 1000 : 0;
+    Serial.printf("[VIBRATION SENSOR] 🔍 Movement pulse detected: +%d on GPIO %d (System arming in %lu s)\r\n",
+                  newPulses, vibrationSensorPin, graceRemaining);
+  } else if (engineRunning && newPulses > 0) {
+    // Discard pulses when riding
+    consecutiveVibrations = 0;
   }
 
   // ── WiFi auto-reconnect (non-blocking) ────────────────────────────────────
@@ -744,34 +739,35 @@ void loop() {
       Serial.println("✅ Siren stopped manually!");
     }
     else if (cmd == "TEST VIBRATION") {
-      Serial.println("🧪 TESTING VIBRATION SENSOR...");
-      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-      int reading = digitalRead(vibrationSensorPin);
-      Serial.printf("📍 GPIO %d current reading: %d (%s)\r\n", vibrationSensorPin, reading, reading ? "HIGH" : "LOW");
-      Serial.printf("🛡️ Anti-theft armed: %s\r\n", antiTheftArmed ? "YES" : "NO");
-      Serial.printf("🛡️ Anti-theft enabled: %s\r\n", antiTheftEnabled ? "YES" : "NO");
-      Serial.printf("🔧 Pin mode: INPUT_PULLUP (expect HIGH normally)\r\n");
+      Serial.println("\r\n🧪 TESTING VIBRATION SENSOR (GPIO 15)...");
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      Serial.printf("📍 Current pin level: %s\r\n", digitalRead(vibrationSensorPin) ? "HIGH" : "LOW");
+      Serial.printf("🛡️ Anti-theft status: %s\r\n", antiTheftArmed ? "ARMED" : "DISARMED");
+      Serial.println("👉 TAP, SHAKE, or MOVE the vibration sensor NOW (monitoring for 4 seconds)...");
       
-      Serial.println("\r\n📊 Reading sensor 10 times (tap sensor now):");
-      for (int i = 0; i < 10; i++) {
-        int testRead = digitalRead(vibrationSensorPin);
-        Serial.printf("  Reading %d: %s\r\n", i+1, testRead ? "HIGH" : "LOW");
-        delay(200);
+      int detectedPulses = 0;
+      unsigned long testStart = millis();
+      isrPulseCount = 0;
+      while (millis() - testStart < 4000) {
+        if (isrPulseCount > 0) {
+          noInterrupts();
+          int p = isrPulseCount;
+          isrPulseCount = 0;
+          interrupts();
+          detectedPulses += p;
+          Serial.printf("  ⚡ PULSE DETECTED: +%d pulse(s) (Total: %d) | Pin: %s\r\n", 
+                        p, detectedPulses, digitalRead(vibrationSensorPin) ? "HIGH" : "LOW");
+        }
+        delay(10);
       }
       
-      // Force trigger for testing
-      if (antiTheftArmed) {
-        Serial.println("\r\n🚨 FORCE TRIGGERING VIBRATION ALERT!");
-        consecutiveVibrations++;
-        Serial.printf("🚨 [TEST] VIBRATION DETECTED #%d!\r\n", consecutiveVibrations);
-        
-        // Test siren
-        startSiren();
+      Serial.printf("\r\n📊 TEST RESULT: %d total pulses detected in 4 seconds!\r\n", detectedPulses);
+      if (detectedPulses > 0) {
+        Serial.println("✅ SENSOR IS FULLY WORKING AND DETECTING MOVEMENT!");
       } else {
-        Serial.println("⚠️ Anti-theft not armed - cannot test alert");
-        Serial.println("💡 TIP: Send 'STOP ENGINE' then wait 10 seconds to arm");
+        Serial.println("⚠️ NO PULSES DETECTED! Check sensor wiring or adjust the blue potentiometer screw on the SW-420 module.");
       }
-      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\r\n");
     }
     else if (cmd == "MONITOR") {
       Serial.println("📊 REAL-TIME MONITORING MODE (10 seconds)");
@@ -975,9 +971,11 @@ void loop() {
   // ✅ REAL-TIME: Fast sensor monitoring every 500ms
   if (millis() - lastSensorPrint > SENSOR_PRINT_INTERVAL) {
     int vibReading = digitalRead(vibrationSensorPin);
-    Serial.printf("[SENSORS] Accel: %.2f g | Lean: %.1f° | Speed: %.1f kph | Vibration: %d (%s) %s\r\n", 
-                  currentTotalAccel, abs(currentRoll), currentSpeed, vibReading,
-                  vibReading ? "HIGH/Normal" : "LOW/Triggered",
+    const char* antiTheftStatus = antiTheftArmed ? (sirenActive ? "🚨 ALARM" : ((millis() - lastSirenStopTime < SIREN_SETTLE_MS) ? "⏳ SETTLING" : "🛡️ ARMED")) : (engineRunning ? "🔓 RIDING" : "⏳ ARMING");
+    Serial.printf("[SENSORS] Accel: %.2fg | Lean: %.1f° | Speed: %.1f kph | VibPin(GPIO%d): %s | AntiTheft: %s %s\r\n", 
+                  currentTotalAccel, abs(currentRoll), currentSpeed,
+                  vibrationSensorPin, vibReading ? "HIGH" : "LOW",
+                  antiTheftStatus,
                   MPU6050_ENABLED ? "" : "(MPU6050 BYPASSED)");
     lastSensorPrint = millis();
   }
