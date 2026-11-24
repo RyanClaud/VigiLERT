@@ -53,7 +53,14 @@ const String firebaseAuth = "";
 //
 // The relay STAYS LOW the entire time the engine is running.
 // Writing HIGH immediately cuts the ignition — this is how remote stop works.
-const int relayPin          = 13;   // Ignition relay (active-low, stays ON while engine runs)
+// ── Relay Logic Configuration ──────────────────────────────────────────────
+// Inverted to match your ignition key switch circuit:
+// HIGH = Relay allows ignition circuit complete → Engine RUNS
+// LOW  = Relay cuts ignition circuit → Engine STOPS / Ignition cut
+const int RELAY_ENGINE_ON   = HIGH;
+const int RELAY_ENGINE_OFF  = LOW;
+
+const int relayPin          = 13;   // Ignition relay (stays ON while engine runs)
 const int buzzerPin         = 14;   // Buzzer (GPIO14, not a strapping pin)
 const int lightIndicatorPin = 2;    // Status LED
 const int vibrationSensorPin = 15;  // SW-420 vibration sensor
@@ -475,7 +482,7 @@ void setup() {
   pinMode(vibrationSensorPin, INPUT_PULLUP);
 
   // Set initial pin states
-  digitalWrite(relayPin, HIGH);       // Relay OFF (active-low)
+  digitalWrite(relayPin, RELAY_ENGINE_OFF);  // Relay OFF (ignition cut)
   noTone(buzzerPin);                  // Buzzer silent
   digitalWrite(buzzerPin, LOW);
   digitalWrite(lightIndicatorPin, LOW);
@@ -503,7 +510,7 @@ void setup() {
   delay(100);
   Serial.println("\r\n[SETUP] ═══════════════════════════════════");
   Serial.println("[SETUP] SINGLE RELAY on starter switch");
-  Serial.printf("[SETUP] GPIO %d: Relay = %s\r\n", relayPin, digitalRead(relayPin) ? "OFF" : "ON");
+  Serial.printf("[SETUP] GPIO %d: Relay = %s\r\n", relayPin, (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON (RUN)" : "OFF (CUT)");
   Serial.println("[SETUP] ═══════════════════════════════════\r\n");
 
   connectToWiFi();
@@ -984,7 +991,7 @@ void loop() {
   if (millis() - lastQuickStatus > QUICK_STATUS_INTERVAL) {
     Serial.printf("[STATUS] Engine:%s | Relay:%s | Helmet:%s | Alcohol:%s | Security:%s\r\n",
                   engineRunning ? "RUN" : "STOP",
-                  digitalRead(relayPin) ? "OFF" : "ON",
+                  (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON" : "OFF",
                   helmetConnected ? "CONN" : "DISC",
                   alcoholDetected ? "DANGER" : "SAFE",
                   systemInSecureMode ? "SECURE" : "NORMAL");
@@ -1487,13 +1494,13 @@ void triggerCrashShutdown(float impact, float roll) {
   Serial.println("\r\n⚠️⚠️⚠️ CRASH DETECTED! ⚠️⚠️⚠️");
   Serial.printf("Impact: %.2f g | Lean/Roll: %.1f°\r\n", impact, roll);
   
-  // ✅ FIX: HIGH = OFF for ACTIVE-LOW relay
-  digitalWrite(relayPin, HIGH);
+  // Cut ignition immediately
+  digitalWrite(relayPin, RELAY_ENGINE_OFF);
   engineRunning = false;
   crashDetected = true;
   lastCrashTime = millis();
   
-  Serial.printf("🚨 Relay GPIO %d = %d (OFF)\r\n", relayPin, digitalRead(relayPin));
+  Serial.printf("🚨 Relay GPIO %d = %d (OFF - Ignition Cut)\r\n", relayPin, digitalRead(relayPin));
   
   sendCrashToFirebase(impact, roll);
   sendLiveToFirebase(); // Send real-time state immediately so dashboard alerts instantly
@@ -1548,7 +1555,7 @@ void startEngine() {
   if (!wifiOK) {
     Serial.println("\r\n❌ ENGINE START BLOCKED - WiFi TIMEOUT!");
     Serial.printf("💡 WiFi disconnected for %lu ms (>%lu ms limit)\r\n", timeSinceWiFi, WIFI_TIMEOUT);
-    digitalWrite(relayPin, HIGH);
+    digitalWrite(relayPin, RELAY_ENGINE_OFF);
     playWarningBeep(3);
     logSecurityEventToFirebase("Engine Start Blocked - WiFi Timeout");
     return;
@@ -1559,7 +1566,7 @@ void startEngine() {
     Serial.println("\r\n❌ ENGINE START BLOCKED - HELMET NOT CONNECTED!");
     Serial.printf("💡 helmetConnected=%s | Last seen: %lu ms ago\r\n",
                   helmetConnected ? "true" : "false", timeSinceHelmet);
-    digitalWrite(relayPin, HIGH);
+    digitalWrite(relayPin, RELAY_ENGINE_OFF);
     playWarningBeep(2);
     logSecurityEventToFirebase("Engine Start Blocked - Helmet Not Connected");
     return;
@@ -1569,7 +1576,7 @@ void startEngine() {
   if (!alcoholOK) {
     Serial.println("\r\n❌ ENGINE START BLOCKED - ALCOHOL DETECTED!");
     if (autoEngineControl) engineStartRequested = true;
-    digitalWrite(relayPin, HIGH);
+    digitalWrite(relayPin, RELAY_ENGINE_OFF);
     playWarningBeep(3);
     logSecurityEventToFirebase("Engine Start Blocked - Alcohol Detected");
     return;
@@ -1578,7 +1585,7 @@ void startEngine() {
   // ✅ 4. Crash Safety Check
   if (!crashOK) {
     Serial.println("\r\n❌ ENGINE START BLOCKED - CRASH DETECTED!");
-    digitalWrite(relayPin, HIGH);
+    digitalWrite(relayPin, RELAY_ENGINE_OFF);
     playWarningBeep(4);
     logSecurityEventToFirebase("Engine Start Blocked - Crash Detected");
     return;
@@ -1586,12 +1593,11 @@ void startEngine() {
 
   Serial.println("\r\n✅ Starting engine...");
 
-  // Ignition relay wired in series with key switch.
-  // Set LOW (energize) → contact closes → ignition circuit complete → engine runs.
-  // Relay stays LOW until stopEngine() or a security shutdown sets it HIGH.
-  digitalWrite(relayPin, LOW);
+  // Ignition relay wired to key switch:
+  // Set RELAY_ENGINE_ON (HIGH) → ignition circuit complete → engine runs.
+  digitalWrite(relayPin, RELAY_ENGINE_ON);
   starterActive = false;  // No starter timeout needed — relay stays ON
-  Serial.printf("✅ Ignition relay ON (GPIO %d = LOW) — stays ON while engine runs\r\n", relayPin);
+  Serial.printf("✅ Ignition relay ON (GPIO %d = HIGH) — stays ON while engine runs\r\n", relayPin);
 
   engineRunning = true;
   engineStartRequested = false;
@@ -1613,13 +1619,13 @@ void startEngine() {
 void stopEngine() {
   Serial.println("\r\n🛑 Stopping engine...");
 
-  // Set relay HIGH (de-energize) → contact opens → ignition circuit cut.
+  // Set relay RELAY_ENGINE_OFF (LOW) → ignition circuit cut.
   // Engine stops immediately even if physical key is still ON.
-  digitalWrite(relayPin, HIGH);
+  digitalWrite(relayPin, RELAY_ENGINE_OFF);
   engineRunning = false;
   starterActive = false;
 
-  Serial.printf("🛑 Ignition relay OFF (GPIO %d = HIGH) — ignition cut\r\n", relayPin);
+  Serial.printf("🛑 Ignition relay OFF (GPIO %d = LOW) — ignition cut\r\n", relayPin);
 
   endTrip();
   sendLiveToFirebase();
@@ -1752,7 +1758,7 @@ void sendLiveToFirebase() {
   doc["autoEngineControl"]= autoEngineControl;
   doc["antiTheftArmed"]   = antiTheftArmed;
   doc["vibrationSensor"]  = digitalRead(vibrationSensorPin);
-  doc["relayStatus"]      = digitalRead(relayPin) ? "OFF" : "ON";
+  doc["relayStatus"]      = (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON" : "OFF";
   doc["speed"]            = currentSpeed;
 
   if (gps.location.isValid()) {
@@ -1917,11 +1923,11 @@ void checkAlcoholStatus() {
 void triggerAlcoholShutdown() {
   Serial.println("\r\n🚨 ALCOHOL - EMERGENCY SHUTDOWN!");
 
-  // ✅ Cut ignition immediately (HIGH = OFF for ACTIVE-LOW relay)
-  digitalWrite(relayPin, HIGH);
+  // Cut ignition immediately
+  digitalWrite(relayPin, RELAY_ENGINE_OFF);
   engineRunning = false;
   starterActive = false;
-  Serial.printf("🛑 Ignition relay OFF (GPIO %d = HIGH) — ignition cut\r\n", relayPin);
+  Serial.printf("🛑 Ignition relay OFF (GPIO %d = LOW) — ignition cut\r\n", relayPin);
 
   // End trip session
   endTrip();
@@ -1996,7 +2002,7 @@ void printSystemStatus() {
   Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
   Serial.printf("Helmet: %s\r\n", helmetConnected ? "CONNECTED ✅" : "DISCONNECTED ❌");
   Serial.printf("Relay: GPIO %d = %d (%s)\r\n", relayPin, digitalRead(relayPin), 
-                digitalRead(relayPin) ? "OFF" : "ON");
+                (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON" : "OFF");
   Serial.printf("Engine: %s\r\n", engineRunning ? "RUNNING" : "STOPPED");
   Serial.printf("Crash: %s\r\n", crashDetected ? "YES" : "NO");
   Serial.printf("Alcohol: %s\r\n", alcoholDetected ? "YES" : "NO");
@@ -2081,8 +2087,8 @@ void checkDashboardButton() {
         return;
       }
 
-      // START ENGINE: Relay GPIO LOW = ON for active-low relay
-      digitalWrite(relayPin, LOW);
+      // START ENGINE: Relay GPIO HIGH = ON
+      digitalWrite(relayPin, RELAY_ENGINE_ON);
       engineRunning = true;
       engineStartRequested = false;
       starterActive = false;
@@ -2093,7 +2099,7 @@ void checkDashboardButton() {
         stopSiren();
       }
       playConfirmBeep();
-      Serial.printf("✅ Ignition relay ON (GPIO %d = LOW) — engine running\r\n", relayPin);
+      Serial.printf("✅ Ignition relay ON (GPIO %d = HIGH) — engine running\r\n", relayPin);
       clearDashboardButton();
       sendLiveToFirebase();
     }
@@ -2192,14 +2198,14 @@ void triggerSecurityShutdown(String reason) {
   Serial.println("\r\n🚨 SECURITY SHUTDOWN INITIATED 🚨");
   Serial.println("Reason: " + reason);
 
-  // Cut ignition immediately — relay HIGH opens the circuit
-  digitalWrite(relayPin, HIGH);
+  // Cut ignition immediately
+  digitalWrite(relayPin, RELAY_ENGINE_OFF);
   engineRunning = false;
   starterActive = false;
 
   endTrip();
 
-  Serial.printf("🛑 Ignition relay OFF (GPIO %d = HIGH) — engine cut\r\n", relayPin);
+  Serial.printf("🛑 Ignition relay OFF (GPIO %d = LOW) — engine cut\r\n", relayPin);
 
   startSiren();
   logSecurityEventToFirebase(reason);
@@ -2224,8 +2230,8 @@ void checkWiFiWatchdog() {
 
       Serial.println("\r\n[STARTUP] WiFi FAILED � cutting engine power!");
       if (SECURITY_SHUTDOWNS_ENABLED) {
-        digitalWrite(ignitionRelayPin, HIGH);
-        digitalWrite(relayPin, HIGH);
+        digitalWrite(ignitionRelayPin, RELAY_ENGINE_OFF);
+        digitalWrite(relayPin, RELAY_ENGINE_OFF);
         engineRunning = false;
         startSiren();
       } else {
@@ -2278,8 +2284,8 @@ void checkWiFiWatchdog() {
       Serial.println("\r\n🚨 [WIFI WATCHDOG] 10-SECOND TIMEOUT — cutting engine power!");
 
       if (SECURITY_SHUTDOWNS_ENABLED) {
-        digitalWrite(ignitionRelayPin, HIGH);
-        digitalWrite(relayPin, HIGH);
+        digitalWrite(ignitionRelayPin, RELAY_ENGINE_OFF);
+        digitalWrite(relayPin, RELAY_ENGINE_OFF);
         engineRunning = false;
         startSiren();
       } else {
@@ -2358,7 +2364,7 @@ void checkHelmetConnection() {
           lastHelmetUpdateTime = 0;
           if (engineRunning) {
             Serial.println("[HELMET] Cutting relay - status Off");
-            digitalWrite(relayPin, HIGH);
+            digitalWrite(relayPin, RELAY_ENGINE_OFF);
             engineRunning = false;
             endTrip();
             startSiren();
@@ -2398,7 +2404,7 @@ void checkHelmetConnection() {
           lastHelmetUpdateTime = 0;
           if (engineRunning) {
             Serial.println("[HELMET] Cutting relay - heartbeat frozen");
-            digitalWrite(relayPin, HIGH);
+            digitalWrite(relayPin, RELAY_ENGINE_OFF);
             engineRunning = false;
             endTrip();
             startSiren();
@@ -2420,7 +2426,7 @@ void checkHelmetConnection() {
       lastHelmetUpdateTime = 0;
       if (engineRunning) {
         Serial.println("[HELMET] Cutting relay - HTTP timeout");
-        digitalWrite(relayPin, HIGH);
+        digitalWrite(relayPin, RELAY_ENGINE_OFF);
         engineRunning = false;
         endTrip();
         startSiren();
@@ -2746,7 +2752,7 @@ void printSecurityStatus() {
   
   Serial.println("\r\n⚡ RELAY STATUS:");
   Serial.printf("Relay GPIO %d: %d (%s)\r\n", relayPin, digitalRead(relayPin), 
-                digitalRead(relayPin) ? "ON" : "OFF");
+                (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON" : "OFF");
   
   Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
   
