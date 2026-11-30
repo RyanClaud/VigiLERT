@@ -822,30 +822,9 @@
       </section>
     </main>
 
-    <!-- 🚀 FLOATING ENGINE ACTION BUTTON (Mobile Only — positioned comfortably above bottom nav) -->
-    <div class="fixed bottom-20 right-4 z-40 md:hidden">
-      <button @click="handleEngineToggle" 
-              :disabled="enginePending || (alcoholDetected && !engineRunning) || !helmetPaired || !motorcyclePaired"
-              :class="[
-                'w-14 h-14 rounded-full shadow-2xl flex items-center justify-center transition-all duration-300 transform hover:scale-105 active:scale-95 border-2',
-                enginePending
-                  ? 'bg-yellow-500/20 border-yellow-400/40 text-yellow-400 cursor-wait'
-                  : engineRunning 
-                    ? 'bg-red-500/20 border-red-400/50 text-red-400 animate-pulse' 
-                    : (alcoholDetected || !helmetPaired || !motorcyclePaired)
-                      ? 'bg-white/5 border-white/10 text-white/20 cursor-not-allowed'
-                      : 'bg-green-500/20 border-green-400/50 text-green-400'
-              ]"
-              title="Quick Toggle Engine Power">
-        <span :class="['material-icons text-2xl', enginePending ? 'animate-spin' : '']">
-          {{ enginePending ? 'refresh' : 'power_settings_new' }}
-        </span>
-      </button>
-    </div>
-
-    <!-- ✅ Floating Stop Sound Button (Bottom Right — stacks above mobile quick button) -->
+    <!-- ✅ Floating Stop Sound Button (Bottom Right — above mobile bottom nav) -->
     <div v-if="showStopSoundButton" 
-         class="fixed bottom-36 right-4 sm:bottom-8 sm:right-8 z-50">
+         class="fixed bottom-24 right-4 sm:bottom-8 sm:right-8 z-50">
       <button @click="stopSound"
               class="bg-gradient-to-r from-orange-500 to-red-500 text-white px-4 py-2.5 sm:px-5 sm:py-3 rounded-full shadow-2xl hover:from-orange-600 hover:to-red-600 transition-all duration-300 transform hover:scale-105 active:scale-95 animate-pulse border-2 border-white/80 backdrop-blur-md">
         <div class="flex items-center gap-1.5 sm:gap-2">
@@ -2992,6 +2971,15 @@ onMounted(() => {
 
   // ✅ Auto-start high-accuracy Phone GPS speed monitoring on mount
   startGPSSpeedMonitoring(true);
+
+  // Register global engine toggle hook for the center mobile bottom-navigation button
+  window.__vigilertToggleEngine = () => {
+    if (!engineRunning.value && (alcoholDetected.value || !helmetPaired.value || !motorcyclePaired.value)) {
+      scrollToSection('engine');
+      return;
+    }
+    handleEngineToggle();
+  };
 });
 
 // ✅ INSTANT RESPONSIVE Engine Control Methods
@@ -3748,6 +3736,9 @@ onBeforeUnmount(() => {
   
   // ✅ NEW: Clean up scroll listener
   window.removeEventListener('scroll', handleScroll);
+  if (window.__vigilertToggleEngine) {
+    delete window.__vigilertToggleEngine;
+  }
 });
 </script>
 

@@ -248,8 +248,9 @@
       </div>
     </main>
 
-    <!-- Fixed Mobile Bottom Navigation Bar (Matching Mockup media_1794925789095_c2d335e7.jpg) -->
-    <nav v-if="authStore.isAuthenticated" class="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0B2540]/95 backdrop-blur-lg border-t border-white/10 shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-2 py-1.5 flex items-center justify-around">
+    <!-- Fixed Mobile Bottom Navigation Bar with Center Raised Engine Control Button -->
+    <nav v-if="authStore.isAuthenticated" class="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0B2540]/95 backdrop-blur-lg border-t border-white/10 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-1.5 py-1.5 grid grid-cols-5 items-end">
+      <!-- 1. Dashboard -->
       <router-link to="/dashboard" class="mobile-tab-btn" prefetch>
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
@@ -258,6 +259,7 @@
         <span>Dashboard</span>
       </router-link>
 
+      <!-- 2. Emergency Contacts -->
       <router-link to="/emergency-contacts" class="mobile-tab-btn" prefetch>
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
@@ -268,6 +270,55 @@
         <span>Contacts</span>
       </router-link>
 
+      <!-- 3. CENTER: Prominent Raised Engine Control Dock Button -->
+      <div class="relative flex flex-col items-center justify-end">
+        <button
+          type="button"
+          @click="handleNavEngineToggle"
+          :disabled="navEnginePending"
+          :class="[
+            'relative -top-4 w-14 h-14 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-90 border-[3px] shadow-2xl focus:outline-none',
+            navEnginePending
+              ? 'bg-amber-500 border-amber-200 text-white shadow-amber-500/40 cursor-wait'
+              : navEngineRunning
+                ? 'bg-gradient-to-br from-red-500 to-rose-700 border-red-200 text-white shadow-[0_0_22px_rgba(239,68,68,0.7)] animate-pulse'
+                : (navAlcoholDetected || !navHelmetPaired || !navMotorcyclePaired)
+                  ? 'bg-[#061B2B] border-slate-600 text-slate-400 shadow-black/50'
+                  : 'bg-gradient-to-br from-[#00B85C] to-[#087A45] border-emerald-200 text-white shadow-[0_0_22px_rgba(0,184,92,0.65)]'
+          ]"
+          :title="navEngineRunning ? 'Tap to Stop Engine' : 'Tap to Start Engine'"
+        >
+          <!-- Outer radar pulse when engine is running or ready -->
+          <span
+            v-if="navEngineRunning"
+            class="absolute inset-0 rounded-full bg-red-500/40 animate-ping pointer-events-none"
+          ></span>
+          <span
+            v-else-if="!navAlcoholDetected && navHelmetPaired && navMotorcyclePaired"
+            class="absolute inset-0 rounded-full bg-[#00B85C]/30 animate-ping pointer-events-none"
+          ></span>
+
+          <span :class="['material-icons text-2xl relative z-10', navEnginePending ? 'animate-spin' : '']">
+            {{ navEnginePending ? 'refresh' : 'power_settings_new' }}
+          </span>
+        </button>
+        <span
+          :class="[
+            '-mt-3 text-[10px] font-extrabold tracking-tight leading-none pb-0.5',
+            navEnginePending
+              ? 'text-amber-400'
+              : navEngineRunning
+                ? 'text-red-400'
+                : (!navAlcoholDetected && navHelmetPaired && navMotorcyclePaired)
+                  ? 'text-[#00B85C]'
+                  : 'text-slate-400'
+          ]"
+        >
+          {{ navEnginePending ? 'Wait...' : navEngineRunning ? 'Stop' : 'Engine' }}
+        </span>
+      </div>
+
+      <!-- 4. Trip History -->
       <router-link to="/trip-history" class="mobile-tab-btn" prefetch>
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"/>
@@ -276,14 +327,7 @@
         <span>Trips</span>
       </router-link>
 
-      <router-link to="/device-setup" class="mobile-tab-btn" prefetch>
-        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-        <span>Setup</span>
-      </router-link>
-
+      <!-- 5. Profile & Settings -->
       <router-link to="/profile" class="mobile-tab-btn" prefetch>
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
@@ -318,13 +362,136 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, watch, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from './stores/auth';
+import { database } from './firebase/config';
+import { ref as dbRef, onValue, set } from 'firebase/database';
 
 const router = useRouter();
 const authStore = useAuthStore();
 const showMobileMenu = ref(false);
+
+// Live Engine Control & Device Pairing state for the center bottom-navigation button
+const navEngineRunning = ref(false);
+const navEnginePending = ref(false);
+const navAlcoholDetected = ref(false);
+const navHelmetPaired = ref(false);
+const navMotorcyclePaired = ref(false);
+
+let navUnsubs = [];
+const clearNavListeners = () => {
+  navUnsubs.forEach((u) => {
+    try { if (typeof u === 'function') u(); } catch {}
+  });
+  navUnsubs = [];
+};
+
+watch(
+  () => authStore.user?.uid,
+  (uid) => {
+    clearNavListeners();
+    if (!uid) {
+      navEngineRunning.value = false;
+      navAlcoholDetected.value = false;
+      navHelmetPaired.value = false;
+      navMotorcyclePaired.value = false;
+      return;
+    }
+
+    // 1. Engine running status
+    navUnsubs.push(
+      onValue(dbRef(database, `helmet_public/${uid}/live/engineRunning`), (snap) => {
+        const val = snap.val();
+        if (val !== null && val !== undefined) {
+          navEngineRunning.value = Boolean(val);
+          navEnginePending.value = false;
+        }
+      })
+    );
+
+    // 2. Alcohol danger status
+    navUnsubs.push(
+      onValue(dbRef(database, `helmet_public/${uid}/alcohol/status`), (snap) => {
+        const d = snap.val();
+        if (!d) {
+          navAlcoholDetected.value = false;
+          return;
+        }
+        const st = String(d.status || '').toLowerCase();
+        navAlcoholDetected.value = st === 'danger' || d.detected === true || Number(d.sensorValue || 0) >= 1500;
+      })
+    );
+
+    // 3. Helmet heartbeat freshness
+    navUnsubs.push(
+      onValue(dbRef(database, `helmet_public/${uid}/devices/helmet`), (snap) => {
+        const d = snap.val();
+        const hb = Number(d?.timestamp || d?.lastHeartbeat || 0);
+        navHelmetPaired.value = Boolean(d && d.status === 'On' && (hb === 0 || Math.abs(Date.now() - hb) <= 25000));
+      })
+    );
+
+    // 4. Motorcycle heartbeat freshness
+    navUnsubs.push(
+      onValue(dbRef(database, `helmet_public/${uid}/devices/motorcycle`), (snap) => {
+        const d = snap.val();
+        const hb = Number(d?.timestamp || d?.lastHeartbeat || 0);
+        navMotorcyclePaired.value = Boolean(d && d.status === 'On' && (hb === 0 || Math.abs(Date.now() - hb) <= 25000));
+      })
+    );
+  },
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  clearNavListeners();
+});
+
+const handleNavEngineToggle = async () => {
+  // If Dashboard is currently mounted, delegate directly to Dashboard's toggle handler (so trips, sounds, and cards stay in sync)
+  if (typeof window !== 'undefined' && typeof window.__vigilertToggleEngine === 'function') {
+    window.__vigilertToggleEngine();
+    return;
+  }
+
+  // Fallback when tapped from other pages (/trip-history, /emergency-contacts, /profile)
+  const uid = authStore.user?.uid;
+  if (!uid) return;
+
+  if (!navEngineRunning.value) {
+    if (navAlcoholDetected.value) {
+      alert('⚠️ Cannot start engine: Alcohol detected!');
+      return;
+    }
+    if (!navHelmetPaired.value || !navMotorcyclePaired.value) {
+      router.push('/dashboard#engine');
+      return;
+    }
+  }
+
+  const nextState = !navEngineRunning.value;
+  navEnginePending.value = true;
+  navEngineRunning.value = nextState;
+
+  try {
+    await Promise.all([
+      set(dbRef(database, `${uid}/engineControl/command`), nextState ? 'START' : 'STOP'),
+      set(dbRef(database, `${uid}/engineControl/startButton`), nextState),
+      set(dbRef(database, `${uid}/engineControl/stopButton`), !nextState),
+      set(dbRef(database, `${uid}/engineControl/engineRunning`), nextState),
+      set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), nextState),
+      set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), nextState)
+    ]);
+    setTimeout(() => {
+      navEnginePending.value = false;
+    }, 2500);
+  } catch (err) {
+    console.error('[NAV ENGINE] Toggle error:', err);
+    navEngineRunning.value = !nextState;
+    navEnginePending.value = false;
+  }
+};
 
 const toggleMobileMenu = () => {
   showMobileMenu.value = !showMobileMenu.value;
