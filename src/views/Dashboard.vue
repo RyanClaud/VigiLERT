@@ -272,7 +272,15 @@
 
       <!-- ⚡ ENGINE CONTROL DECK -->
       <div id="engine" class="relative overflow-hidden rounded-3xl shadow-2xl mb-6 transition-all duration-500 backdrop-blur-md"
-        :class="engineRunning ? 'bg-[#0B2540]/85 border-2 border-[#00B85C]/50 shadow-[0_0_30px_rgba(0,184,92,0.25)]' : 'bg-[#0B2540]/75 border border-white/10'">
+        :class="[engineRunning ? 'bg-[#0B2540]/85 border-2 border-[#00B85C]/50 shadow-[0_0_30px_rgba(0,184,92,0.25)]' : 'bg-[#0B2540]/75 border border-white/10',
+          engineAnim === 'start' ? 'engine-card-start' : engineAnim === 'stop' ? 'engine-card-stop' : '']">
+
+        <!-- Burst rings played when the start/stop button is pressed -->
+        <div v-if="engineAnim" class="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+          <span v-for="n in 3" :key="n"
+            :class="['engine-ring', engineAnim === 'start' ? 'engine-ring-start' : 'engine-ring-stop']"
+            :style="{ animationDelay: `${(n - 1) * 0.25}s` }"></span>
+        </div>
 
         <!-- Animated background glow when running -->
         <div v-if="engineRunning" class="absolute inset-0 bg-[#00B85C]/5 animate-pulse rounded-3xl pointer-events-none"></div>
@@ -304,21 +312,8 @@
                     {{ enginePending ? (engineRunning ? 'Stopping...' : 'Starting...') : (engineRunning ? 'Engine Running' : 'Engine Stopped') }}
                   </p>
                 </div>
-                <p class="text-white/30 text-xs mt-0.5">
-                  {{ autoEngineControl ? '⚡ Auto mode active' : '🔧 Manual control' }}
-                </p>
               </div>
             </div>
-
-            <!-- Mode badge -->
-            <button @click="toggleAutoControl"
-              :class="['flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-300 border',
-                autoEngineControl
-                  ? 'bg-blue-500/20 border-blue-400/30 text-blue-300 hover:bg-blue-500/30'
-                  : 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10']">
-              <span class="material-icons text-sm">{{ autoEngineControl ? 'smart_toy' : 'person' }}</span>
-              {{ autoEngineControl ? 'Auto' : 'Manual' }}
-            </button>
           </div>
 
           <!-- Main engine toggle button -->
@@ -326,6 +321,7 @@
             @click="handleEngineToggle"
             :disabled="enginePending || (alcoholDetected && !engineRunning) || !helmetPaired || !motorcyclePaired"
             :class="['w-full relative overflow-hidden rounded-2xl py-5 font-bold text-lg transition-all duration-300 flex items-center justify-center gap-3 shadow-xl',
+              engineAnim === 'start' ? 'engine-btn-start' : engineAnim === 'stop' ? 'engine-btn-stop' : '',
               enginePending
                 ? 'bg-yellow-500/20 border border-yellow-400/30 text-yellow-300 cursor-wait'
                 : engineRunning
@@ -339,7 +335,7 @@
               class="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full hover:translate-x-full transition-transform duration-700 pointer-events-none"></div>
 
             <span v-if="enginePending" class="material-icons text-2xl animate-spin">refresh</span>
-            <span v-else class="material-icons text-2xl">{{ engineRunning ? 'power_settings_new' : 'power_settings_new' }}</span>
+            <span v-else :class="['material-icons text-2xl', engineAnim ? 'engine-icon-spin' : '']">power_settings_new</span>
 
             <span>
               {{ enginePending
@@ -376,27 +372,21 @@
 
       <!-- 📱 MOBILE: Collapsible Rider Status Cards -->
       <div class="mb-6">
-        <button @click="showRiderCards = !showRiderCards" 
-                class="w-full md:hidden flex items-center justify-between p-4 bg-white/5 backdrop-blur-lg rounded-2xl shadow-lg mb-4 border border-white/10">
-          <div class="flex items-center gap-3">
-            <span class="material-icons text-[#7091E6]">person</span>
-            <span class="font-bold text-white">Rider Status</span>
-          </div>
-          <span class="material-icons text-white/40 transition-transform duration-300" 
-                :class="showRiderCards ? 'rotate-180' : ''">expand_more</span>
-        </button>
-        
-        <div :class="['grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 transition-all duration-300', 
-                      showRiderCards ? 'grid' : 'hidden md:grid']">
+        <div class="flex items-center gap-3 mb-4">
+          <span class="material-icons text-[#7091E6]">person</span>
+          <h2 class="font-bold text-white text-lg">Rider Status</h2>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <!-- Rider Status -->
         <div :class="[
-          'group relative overflow-hidden text-white rounded-2xl shadow-xl p-5 transition-all duration-500 hover:scale-105 hover:shadow-2xl cursor-pointer border',
+          'col-span-2 sm:col-span-3 lg:col-span-1 group relative overflow-hidden text-white rounded-2xl shadow-xl p-5 transition-all duration-500 hover:scale-105 hover:shadow-2xl cursor-pointer border-2',
           riderStatus === 'Inactive'
-            ? 'bg-red-500/10 border-red-500/20 hover:bg-red-500/15'
-            : 'bg-white/5 border-white/10 hover:bg-white/8'
+            ? 'bg-red-500/10 border-red-500/40 hover:bg-red-500/15'
+            : 'bg-green-500/10 border-green-500/40 hover:bg-green-500/15'
         ]">
           <div class="absolute top-0 right-0 w-24 h-24 rounded-full -mr-12 -mt-12 blur-2xl opacity-30"
-            :class="riderStatus === 'Inactive' ? 'bg-red-500' : 'bg-[#3D52A0]'"></div>
+            :class="riderStatus === 'Inactive' ? 'bg-red-500' : 'bg-green-500'"></div>
           <div class="relative flex flex-col h-full">
             <div class="flex items-center justify-between mb-3">
               <div :class="['p-2 rounded-xl', riderStatus === 'Inactive' ? 'bg-red-500/20' : 'bg-white/10']">
@@ -405,7 +395,7 @@
               <div :class="['w-2 h-2 rounded-full', riderStatus === 'Inactive' ? 'bg-red-400 animate-ping' : 'bg-green-400 animate-pulse']"></div>
             </div>
             <p class="text-xs text-white/40 mb-1">Rider Status</p>
-            <p :class="['text-lg font-bold', riderStatus === 'Inactive' ? 'text-red-400' : 'text-white']">{{ riderStatus }}</p>
+            <p :class="['text-2xl font-black', riderStatus === 'Inactive' ? 'text-red-400' : 'text-green-400']">{{ riderStatus }}</p>
             <p class="text-xs text-white/30 mt-1">{{ riderSubtitle }}</p>
           </div>
         </div>
@@ -436,19 +426,20 @@
         <div :class="[
           'group relative overflow-hidden text-white rounded-2xl shadow-xl p-5 transition-all duration-500 hover:scale-105 hover:shadow-2xl cursor-pointer border',
           alertnessStatus !== 'Normal'
-            ? 'bg-yellow-500/10 border-yellow-500/20'
+            ? 'bg-yellow-500/10 border-yellow-500/30 animate-pulse'
             : 'bg-white/5 border-white/10 hover:bg-white/8'
         ]">
-          <div class="absolute top-0 right-0 w-24 h-24 rounded-full -mr-12 -mt-12 blur-2xl opacity-30 bg-[#8697C4]"></div>
+          <div class="absolute top-0 right-0 w-24 h-24 rounded-full -mr-12 -mt-12 blur-2xl opacity-30"
+            :class="alertnessStatus !== 'Normal' ? 'bg-yellow-500' : 'bg-[#8697C4]'"></div>
           <div class="relative flex flex-col h-full">
             <div class="flex items-center justify-between mb-3">
-              <div class="p-2 rounded-xl bg-white/10">
-                <span class="material-icons text-xl text-[#8697C4]">visibility</span>
+              <div :class="['p-2 rounded-xl', alertnessStatus !== 'Normal' ? 'bg-yellow-500/20' : 'bg-white/10']">
+                <span :class="['material-icons text-xl', alertnessStatus !== 'Normal' ? 'text-yellow-400' : 'text-[#8697C4]']">visibility</span>
               </div>
               <div :class="['w-2 h-2 rounded-full', alertnessStatus === 'Normal' ? 'bg-green-400' : 'bg-yellow-400 animate-pulse']"></div>
             </div>
             <p class="text-xs text-white/40 mb-1">Alertness</p>
-            <p class="text-lg font-bold text-white">{{ alertnessStatus }}</p>
+            <p :class="['text-lg font-bold', alertnessStatus !== 'Normal' ? 'text-yellow-400' : 'text-white']">{{ alertnessStatus }}</p>
             <p class="text-xs text-white/30 mt-1">{{ alertnessSubtitle }}</p>
           </div>
         </div>
@@ -967,6 +958,48 @@
           </div>
         </div>
       </div>
+
+      <!-- ⚡ ENGINE COMMAND RESULT MODAL -->
+      <transition name="engine-modal">
+        <div v-if="engineModal.show" class="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          @click.self="engineModal.show = false">
+          <div class="engine-modal-card w-full max-w-sm rounded-3xl p-7 text-center shadow-2xl border-2"
+            :class="engineModal.phase === 'error' ? 'bg-[#2a0f14] border-red-500/50'
+              : engineModal.action === 'start' ? 'bg-[#0B2540] border-[#00B85C]/60' : 'bg-[#1c1a2e] border-red-400/40'">
+
+            <div class="relative mx-auto mb-4 w-20 h-20 flex items-center justify-center">
+              <span v-if="engineModal.phase === 'success'" class="absolute inset-0 rounded-full animate-ping opacity-30"
+                :class="engineModal.action === 'start' ? 'bg-green-400' : 'bg-red-400'"></span>
+              <div class="relative w-20 h-20 rounded-full flex items-center justify-center border-2"
+                :class="engineModal.phase === 'sending' ? 'bg-yellow-500/15 border-yellow-400/50'
+                  : engineModal.phase === 'error' ? 'bg-red-500/20 border-red-400/60'
+                  : engineModal.action === 'start' ? 'bg-green-500/20 border-green-400/60' : 'bg-red-500/20 border-red-400/60'">
+                <span v-if="engineModal.phase === 'sending'" class="material-icons text-4xl text-yellow-300 animate-spin">refresh</span>
+                <span v-else-if="engineModal.phase === 'error'" class="material-icons text-4xl text-red-400">error_outline</span>
+                <span v-else class="material-icons text-4xl engine-check-pop"
+                  :class="engineModal.action === 'start' ? 'text-green-400' : 'text-red-300'">check_circle</span>
+              </div>
+            </div>
+
+            <h3 class="text-xl font-black text-white mb-1">
+              {{ engineModal.phase === 'sending' ? (engineModal.action === 'start' ? 'Starting Engine...' : 'Stopping Engine...')
+                : engineModal.phase === 'error' ? 'Command Failed'
+                : engineModal.action === 'start' ? 'Engine Start Sent' : 'Engine Stop Sent' }}
+            </h3>
+            <p class="text-sm text-white/60 mb-5">
+              {{ engineModal.phase === 'sending' ? 'Sending command to the motorcycle...'
+                : engineModal.phase === 'error' ? 'Could not reach the server. Check your internet connection and try again.'
+                : engineModal.action === 'start' ? 'The start command was delivered. The motorcycle is turning the engine on.'
+                : 'The stop command was delivered. The ignition is being cut.' }}
+            </p>
+
+            <button v-if="engineModal.phase !== 'sending'" @click="engineModal.show = false"
+              class="w-full py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition-all">
+              {{ engineModal.phase === 'error' ? 'Close' : 'OK' }}
+            </button>
+          </div>
+        </div>
+      </transition>
   </div>
 </template>
 
@@ -1160,11 +1193,15 @@ const previousHelmetState = ref(null);
 const engineRunning = ref(false);
 const enginePending = ref(false);  // optimistic pending state — shows spinner during Firebase round-trip
 const autoEngineControl = ref(false);
+// Press animation ('start' | 'stop' | '') and command-result modal
+const engineAnim = ref('');
+const engineModal = ref({ show: false, action: 'start', phase: 'sending' }); // phase: sending | success | error
+let engineAnimTimer = null;
+let engineModalTimer = null;
 const alcoholDetected = ref(false);
 
 // ✅ NEW: Mobile Navigation
 const activeSection = ref('status');
-const showRiderCards = ref(false);
 
 // Helpers
 const formatLatLng = (lat, lng) => {
@@ -1504,6 +1541,15 @@ const setupFirebaseListeners = () => {
         alcoholStatus.value = 'Danger';
         alcoholSubtitle.value = `Alcohol Detected! Value: ${sensorValue}`;
         alcoholDetected.value = true;  // ✅ FIX: Update alcoholDetected for engine control
+
+        // ✅ Alertness is linked to alcohol detection (impairment => drowsiness risk)
+        if (sensorValue >= 2500) {
+          alertnessStatus.value = 'Drowsy';
+          alertnessSubtitle.value = `Severe impairment — high drowsiness risk (${sensorValue})`;
+        } else {
+          alertnessStatus.value = 'Drowsy Risk';
+          alertnessSubtitle.value = `Alcohol detected — alertness reduced (${sensorValue})`;
+        }
         
         console.log(`[UPDATE] alcoholStatus AFTER update: ${alcoholStatus.value}`);
         console.log(`[UPDATE] alcoholSubtitle AFTER update: ${alcoholSubtitle.value}`);
@@ -1550,10 +1596,6 @@ const setupFirebaseListeners = () => {
           playSound('alcohol');
         } else {
           console.log('[ALERT] Skipping old/dismissed alcohol alert (status persisted from before app start)');
-          if (sensorValue >= severeThreshold) {
-            alertnessStatus.value = 'Drowsy';
-            alertnessSubtitle.value = `Severe intoxication detected! Value: ${sensorValue}`;
-          }
         }
       } else {
         console.log('✓ Alcohol status: SAFE');
@@ -1821,18 +1863,8 @@ const setupFirebaseListeners = () => {
       
       console.log(`[DEBUG] Helmet: ${helmetPaired.value}, Motorcycle: ${motorcyclePaired.value}, Rider Status: ${riderStatus.value}`);
       
-      // ✅ Update alertness status
-      alertnessStatus.value = data.alertnessStatus || 'Normal';
-      alertnessSubtitle.value = alertnessStatus.value === 'Normal' ? 'No drowsiness detected' : 'Drowsiness detected!';
-      
-      // ⚠️ REMOVED: Alcohol status is now handled by dedicated alcoholRef listener
-      // This prevents conflicts between two listeners updating the same data
-      
-      // ✅ Alert for drowsiness only (alcohol alerts handled by alcoholRef listener)
-      if (alertnessStatus.value !== 'Normal') {
-        addAlert('warning', '😴 Drowsiness Detected', alertnessSubtitle.value);
-        playSound('warning');
-      }
+      // ⚠️ Alertness and alcohol status are both driven by the dedicated alcohol listener.
+      // Do not overwrite them here, or the helmet listener resets them on every update.
     } else {
       console.log('[DEBUG] No helmet status data received');
     }
@@ -2995,6 +3027,13 @@ const toggleEngine = async () => {
   enginePending.value = true;
   engineRunning.value = nextState;
 
+  // Press animation + command modal ("sending" until Firebase accepts the command)
+  clearTimeout(engineAnimTimer);
+  clearTimeout(engineModalTimer);
+  engineAnim.value = nextState ? 'start' : 'stop';
+  engineAnimTimer = setTimeout(() => { engineAnim.value = ''; }, 1500);
+  engineModal.value = { show: true, action: nextState ? 'start' : 'stop', phase: 'sending' };
+
   // 2. Play tactile/audio confirmation cue
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -3044,6 +3083,10 @@ const toggleEngine = async () => {
     await Promise.all(updates);
     console.log(`[ENGINE] ⚡ Instant toggle command sent -> ${nextState ? 'START' : 'STOP'}`);
 
+    // Show success in the modal, then auto-close
+    engineModal.value = { show: true, action: nextState ? 'start' : 'stop', phase: 'success' };
+    engineModalTimer = setTimeout(() => { engineModal.value.show = false; }, 2500);
+
     // Auto-clear pending state after 3s (or earlier when Firebase confirms)
     setTimeout(() => {
       enginePending.value = false;
@@ -3053,34 +3096,14 @@ const toggleEngine = async () => {
     // Revert state if Firebase rejected
     engineRunning.value = !nextState;
     enginePending.value = false;
-    alert('Failed to control engine. Please check internet connection.');
+    engineAnim.value = '';
+    engineModal.value = { show: true, action: nextState ? 'start' : 'stop', phase: 'error' };
   }
 };
 
 // handleEngineToggle — fast pass-through to toggleEngine
 const handleEngineToggle = async () => {
   await toggleEngine();
-};
-
-const toggleAutoControl = async () => {
-  try {
-    autoEngineControl.value = !autoEngineControl.value;
-    
-    // Send auto control setting to Firebase
-    const autoRef = dbRef(database, `${userId.value}/engineControl/autoMode`);
-    await set(autoRef, autoEngineControl.value);
-    
-    console.log('[ENGINE] Auto control set to:', autoEngineControl.value);
-    
-    if (autoEngineControl.value) {
-      alert('✅ Automatic Engine Control Enabled\n\n• Engine will auto-stop when alcohol detected\n• Engine will auto-start when alcohol clears');
-    } else {
-      alert('🔧 Manual Engine Control Enabled\n\n• Use dashboard button to control engine\n• No automatic control based on alcohol detection');
-    }
-    
-  } catch (error) {
-    console.error('[ENGINE] Failed to toggle auto control:', error);
-  }
 };
 
 // ✅ FIXED: Manual engine status sync with better error handling
@@ -3828,5 +3851,75 @@ input[type="range"].slider-thumb::-moz-range-thumb:hover {
 /* Shadow utilities */
 .shadow-3xl {
   box-shadow: 0 35px 60px -15px rgba(0, 0, 0, 0.3);
+}
+
+/* ── Engine start/stop press effects ─────────────────────────────────── */
+.engine-ring {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border-radius: 9999px;
+  border: 3px solid;
+  opacity: 0;
+  animation: engine-ring-expand 1.2s ease-out forwards;
+}
+.engine-ring-start { border-color: rgba(0, 184, 92, 0.8); }
+.engine-ring-stop  { border-color: rgba(248, 113, 113, 0.8); }
+
+@keyframes engine-ring-expand {
+  0%   { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(7);   opacity: 0; }
+}
+
+.engine-card-start { animation: engine-card-glow-green 1.2s ease-out; }
+.engine-card-stop  { animation: engine-card-glow-red 1.2s ease-out; }
+
+@keyframes engine-card-glow-green {
+  0%   { box-shadow: 0 0 0 0 rgba(0, 184, 92, 0.7); transform: scale(1); }
+  30%  { box-shadow: 0 0 60px 10px rgba(0, 184, 92, 0.55); transform: scale(1.015); }
+  100% { box-shadow: 0 0 30px 0 rgba(0, 184, 92, 0.25); transform: scale(1); }
+}
+@keyframes engine-card-glow-red {
+  0%   { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.7); transform: scale(1); }
+  30%  { box-shadow: 0 0 60px 10px rgba(248, 113, 113, 0.5); transform: scale(0.985); }
+  100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0); transform: scale(1); }
+}
+
+.engine-btn-start { animation: engine-btn-punch 0.6s ease-out; }
+.engine-btn-stop  { animation: engine-btn-shake 0.5s ease-out; }
+
+@keyframes engine-btn-punch {
+  0%   { transform: scale(0.96); }
+  50%  { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+@keyframes engine-btn-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.engine-icon-spin { animation: engine-icon-rotate 0.9s ease-in-out; }
+@keyframes engine-icon-rotate {
+  from { transform: rotate(0deg) scale(1); }
+  50%  { transform: rotate(180deg) scale(1.3); }
+  to   { transform: rotate(360deg) scale(1); }
+}
+
+/* ── Engine command modal ────────────────────────────────────────────── */
+.engine-modal-enter-active, .engine-modal-leave-active { transition: opacity 0.25s ease; }
+.engine-modal-enter-from, .engine-modal-leave-to { opacity: 0; }
+.engine-modal-enter-active .engine-modal-card { animation: engine-modal-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes engine-modal-pop {
+  from { transform: scale(0.8) translateY(20px); opacity: 0; }
+  to   { transform: scale(1) translateY(0); opacity: 1; }
+}
+.engine-check-pop { animation: engine-check-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes engine-check-pop {
+  from { transform: scale(0) rotate(-45deg); }
+  to   { transform: scale(1) rotate(0); }
 }
 </style>
