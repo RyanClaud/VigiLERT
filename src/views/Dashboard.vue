@@ -1621,7 +1621,7 @@ const setupFirebaseListeners = () => {
       if (hasHardwareFix) {
         location.value = { lat: rawLat, lng: rawLng };
         const rawSpeed = parseFloat(liveData.speed) || 0;
-        currentSpeed.value = rawSpeed < 0.2 ? 0 : rawSpeed;
+        currentSpeed.value = (rawSpeed < 2.5 || !liveData.engineRunning) ? 0 : rawSpeed;
         speedHistory.value.push(currentSpeed.value);
         if (speedHistory.value.length > 10) speedHistory.value.shift();
         isOverSpeed.value = currentSpeed.value > speedLimit.value;
@@ -2075,8 +2075,10 @@ const deleteCrashEvent = async (index) => {
 
 let lastPhoneSpeedPos = null;
 let lastPhoneSpeedTime = null;
+let lastPhoneSpeedAcc = 999;
+let consecutiveOverspeedReadings = 0;
 
-// Start continuous GPS speed monitoring (with delta-distance accuracy & auto-fallback)
+// Start continuous GPS speed monitoring (with GPS-accuracy filtering & stationary deadband)
 const startGPSSpeedMonitoring = (silent = true) => {
   if (!navigator.geolocation) {
     if (!silent) alert('Geolocation is not supported by your browser');
@@ -2084,7 +2086,6 @@ const startGPSSpeedMonitoring = (silent = true) => {
   }
 
   if (gpsWatchId !== null) {
-    // Already monitoring
     return;
   }
 
@@ -2096,24 +2097,43 @@ const startGPSSpeedMonitoring = (silent = true) => {
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
       const rawSpeed = position.coords.speed; // Speed in meters per second
-      
+      const accuracy = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
+
       let finalSpeed = 0;
-      // 1. Check hardware chip speed (m/s -> km/h)
-      if (rawSpeed !== null && !isNaN(rawSpeed) && rawSpeed > 0) {
-        finalSpeed = Math.round(rawSpeed * 3.6 * 10) / 10;
-      } else if (lastPhoneSpeedPos && lastPhoneSpeedTime) {
-        // 2. Accurate Haversine delta calculation (handles devices that report null speed during motion)
-        const dtSeconds = (position.timestamp - lastPhoneSpeedTime) / 1000;
-        if (dtSeconds >= 0.4 && dtSeconds <= 12) {
-          const dM = computeDistanceKm(lastPhoneSpeedPos.lat, lastPhoneSpeedPos.lng, lat, lng) * 1000;
-          if (dM >= 1.5) {
-            const calcKmh = (dM / dtSeconds) * 3.6;
-            if (calcKmh <= 160) finalSpeed = Math.round(calcKmh * 10) / 10;
+
+      // CRITICAL ANTI-FALSE-ALARM:
+      // 1. If horizontal accuracy > 30m (indoor Wi-Fi / cell-tower jump), speed is 0.0 km/h
+      if (accuracy <= 30) {
+        // 2. Prefer native GPS Doppler speed (m/s -> km/h) when reported by mobile chipset
+        if (rawSpeed !== null && rawSpeed !== undefined && !isNaN(rawSpeed)) {
+          const dopplerKmh = rawSpeed * 3.6;
+          // Apply 3.5 km/h stationary deadband to eliminate indoor / standing drift
+          finalSpeed = dopplerKmh >= 3.5 ? Math.round(dopplerKmh * 10) / 10 : 0;
+        } else if (accuracy <= 15 && lastPhoneSpeedPos && lastPhoneSpeedTime && lastPhoneSpeedAcc <= 15) {
+          // 3. Fallback Haversine delta ONLY when accuracy is very tight (<= 15m)
+          const dtSeconds = ((position.timestamp || Date.now()) - lastPhoneSpeedTime) / 1000;
+          if (dtSeconds >= 1.5 && dtSeconds <= 12) {
+            const dM = computeDistanceKm(lastPhoneSpeedPos.lat, lastPhoneSpeedPos.lng, lat, lng) * 1000;
+            const minMoveM = Math.max(8.0, (accuracy + lastPhoneSpeedAcc) * 0.75);
+            if (dM >= minMoveM) {
+              const calcKmh = (dM / dtSeconds) * 3.6;
+              if (calcKmh >= 4.0 && calcKmh <= 150) {
+                finalSpeed = Math.round(calcKmh * 10) / 10;
+              }
+            }
           }
         }
       }
+
+      // 4. If motorcycle module is connected & paired, but its engine is OFF, clamp phone fallback speed to 0
+      // (prevents false speed readings while bike is parked on a bench or during thesis defense demo)
+      if (motorcyclePaired.value && !engineRunning.value) {
+        finalSpeed = 0;
+      }
+
       lastPhoneSpeedPos = { lat, lng };
       lastPhoneSpeedTime = position.timestamp || Date.now();
+      lastPhoneSpeedAcc = accuracy;
 
       // Only take Phone GPS location & speed if hardware GPS module has NO 3D lock
       if (!hasHardwareGpsFix.value) {
@@ -2122,16 +2142,22 @@ const startGPSSpeedMonitoring = (silent = true) => {
         speedHistory.value.push(finalSpeed);
         if (speedHistory.value.length > 10) speedHistory.value.shift();
         
-        // Check for overspeed
-        if (finalSpeed > speedLimit.value && !isOverSpeed.value) {
-          isOverSpeed.value = true;
-          handleOverspeed({ speed: finalSpeed, limit: speedLimit.value });
-        } else if (finalSpeed <= speedLimit.value) {
+        // Require 2 consecutive overspeed readings to prevent single-sample GPS spikes from triggering false alarms
+        if (finalSpeed > speedLimit.value) {
+          consecutiveOverspeedReadings++;
+          if (consecutiveOverspeedReadings >= 2 && !isOverSpeed.value) {
+            isOverSpeed.value = true;
+            handleOverspeed({ speed: finalSpeed, limit: speedLimit.value });
+          }
+        } else {
+          consecutiveOverspeedReadings = 0;
           isOverSpeed.value = false;
         }
 
-        updateTripStatistics(finalSpeed);
-        recordTripPoint(lat, lng, finalSpeed, 'phone_auto_fallback');
+        if (engineRunning.value || finalSpeed >= 5) {
+          updateTripStatistics(finalSpeed);
+          recordTripPoint(lat, lng, finalSpeed, 'phone_auto_fallback');
+        }
 
         // Non-destructive update in Firebase live
         if (userId.value) {
@@ -2489,15 +2515,22 @@ const handleLocationUpdate = async (newLocation) => {
     if (!hasHardwareGpsFix.value || newLocation.source === 'phone') {
       location.value = { lat: newLocation.lat, lng: newLocation.lng };
       if (typeof newLocation.speed !== 'undefined') {
-        const phoneSpd = Math.max(0, Number(newLocation.speed) || 0);
+        let phoneSpd = Math.max(0, Number(newLocation.speed) || 0);
+        if (phoneSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) {
+          phoneSpd = 0;
+        }
         currentSpeed.value = phoneSpd;
         speedHistory.value.push(phoneSpd);
         if (speedHistory.value.length > 10) speedHistory.value.shift();
         isOverSpeed.value = phoneSpd > speedLimit.value;
-        updateTripStatistics(phoneSpd);
+        if (engineRunning.value || phoneSpd >= 5) {
+          updateTripStatistics(phoneSpd);
+        }
       }
     }
-    recordTripPoint(newLocation.lat, newLocation.lng, currentSpeed.value, newLocation.source || 'phone');
+    if (engineRunning.value || currentSpeed.value >= 5) {
+      recordTripPoint(newLocation.lat, newLocation.lng, currentSpeed.value, newLocation.source || 'phone');
+    }
   }
   
   // Non-destructive update in Firebase so engineRunning, mpu6050, antiTheftArmed are preserved

@@ -79,12 +79,12 @@
                 autocomplete="tel"
                 required
                 :disabled="loading || success"
-                placeholder="e.g. 09091248153 or +639091248153 or Rider ID"
+                placeholder="e.g. 09091248153 or +639091248153"
                 class="w-full bg-white/5 border border-white/10 text-white placeholder-white/25 rounded-2xl pl-11 pr-4 py-3.5 focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/20 transition-all duration-300 disabled:opacity-50"
               />
             </div>
             <p class="text-white/30 text-xs mt-1.5 ml-1">
-              Registered contact number (09XXXXXXXXX, +639XXXXXXXXX) or Rider ID
+              Enter your registered mobile number (09XXXXXXXXX or +639XXXXXXXXX)
             </p>
           </div>
 
@@ -167,41 +167,17 @@ const checkPhone = async () => {
   const rawInput = phone.value.trim();
   const inputCore = extractCorePhone(rawInput);
 
-  // Check if input might be or contain a Rider UID (e.g. DMIARybyNHVhzwAmrx2QQjdpSb13)
-  let directRiderUid = null;
-  if (rawInput.includes('DMIARybyNHVhzwAmrx2QQjdpSb13')) {
-    directRiderUid = 'DMIARybyNHVhzwAmrx2QQjdpSb13';
-  } else {
-    const sanitized = rawInput.replace(/[\]\[\s]/g, '');
-    if (/^[a-zA-Z0-9_-]{20,}$/.test(sanitized)) {
-      directRiderUid = sanitized;
-    }
+  if (inputCore.length < 10) {
+    error.value = 'Please enter a valid 10- or 11-digit registered mobile number (e.g. 09XXXXXXXXX).';
+    loading.value = false;
+    return;
   }
 
   try {
     let foundUserId = null;
     let foundContact = null;
 
-    // 1. Direct Rider UID match
-    if (directRiderUid) {
-      try {
-        const directSnap = await get(dbRef(db, `users/${directRiderUid}`));
-        const publicSnap = await get(dbRef(db, `helmet_public/${directRiderUid}`));
-        if (directSnap.exists() || publicSnap.exists()) {
-          foundUserId = directRiderUid;
-          const uData = directSnap.exists() ? directSnap.val() : (publicSnap.val() || {});
-          const contacts = uData.emergencyContacts || (publicSnap.exists() ? publicSnap.val().emergencyContacts : null);
-          if (contacts) {
-            const first = Object.values(contacts)[0];
-            if (first) foundContact = first;
-          }
-        }
-      } catch (err) {
-        console.warn('[EMERGENCY LOGIN] Direct UID check error:', err);
-      }
-    }
-
-    // 2. Phone number matching against /users
+    // 1. Phone number matching against /users
     if (!foundUserId && inputCore.length >= 7) {
       try {
         const usersSnap = await get(dbRef(db, 'users'));

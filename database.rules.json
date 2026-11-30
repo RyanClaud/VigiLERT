@@ -1,16 +1,24 @@
 {
   "rules": {
     "users": {
-      ".read": true, 
+      ".read": true,
       "$uid": {
         "emergencyContacts": {
           ".read": true,
           ".write": "$uid === auth.uid",
           "$contactId": {
-            ".validate": "newData.hasChildren(['name', 'phone', 'relationship'])"
+            ".validate": "newData.hasChildren(['name', 'phone', 'relationship']) && newData.child('name').isString() && newData.child('name').val().length <= 80 && newData.child('phone').isString() && newData.child('phone').val().length <= 25 && newData.child('relationship').isString() && newData.child('relationship').val().length <= 50"
           }
         },
         "profile": {
+          ".read": "$uid === auth.uid",
+          ".write": "$uid === auth.uid"
+        },
+        "settings": {
+          ".read": "$uid === auth.uid",
+          ".write": "$uid === auth.uid"
+        },
+        "fcmTokens": {
           ".read": "$uid === auth.uid",
           ".write": "$uid === auth.uid"
         },
@@ -24,16 +32,28 @@
       }
     },
     "helmet_public": {
+      ".read": true,
       "$uid": {
         ".read": true,
         ".write": true,
+        "profile": {
+          ".read": true,
+          ".write": "$uid === auth.uid"
+        },
+        "emergencyContacts": {
+          ".read": true,
+          ".write": "$uid === auth.uid"
+        },
         "devices": {
           ".read": true,
           ".write": true
         },
         "live": {
           ".read": true,
-          ".write": true
+          ".write": true,
+          "speed": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 300"
+          }
         },
         "crashes": {
           ".read": true,
@@ -47,6 +67,10 @@
           ".read": true,
           ".write": true
         },
+        "alerts": {
+          ".read": true,
+          ".write": true
+        },
         "trips": {
           ".read": true,
           ".write": true
@@ -54,6 +78,13 @@
         "sos": {
           ".read": true,
           ".write": true
+        },
+        "settings": {
+          ".read": true,
+          ".write": true,
+          "speedLimit": {
+            ".validate": "newData.isNumber() && newData.val() >= 20 && newData.val() <= 200"
+          }
         }
       }
     },
@@ -73,6 +104,10 @@
       "live": {
         ".read": true,
         ".write": true
+      },
+      "trips": {
+        ".read": true,
+        ".write": "$uid === auth.uid"
       }
     },
     "trips": {

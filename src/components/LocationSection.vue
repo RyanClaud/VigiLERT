@@ -265,28 +265,37 @@ function computeMetersBetween(lat1, lon1, lat2, lon2) {
 // Track previous phone position and timestamp for high-accuracy speed
 let lastPhoneWatchPos = null;
 let lastPhoneWatchTime = null;
+let lastPhoneWatchAcc = 999;
 
 function computeAccuratePhoneSpeed(coords, timestamp) {
-  // Method A: Check hardware GPS chip speed directly (m/s -> km/h)
-  if (coords.speed !== null && !isNaN(coords.speed) && coords.speed > 0) {
-    const kmh = coords.speed * 3.6;
-    return Math.round(kmh * 10) / 10;
+  const accuracy = typeof coords.accuracy === 'number' ? coords.accuracy : 999;
+
+  // Reject coarse Wi-Fi / cell-tower triangulation fixes (> 30m error radius) for speed
+  if (accuracy > 30) {
+    return 0.0;
   }
 
-  // Method B: Accurate Haversine delta distance over delta time
+  // Method A: Prefer native GPS Doppler speed (m/s -> km/h) when reported by mobile chipset
+  if (coords.speed !== null && coords.speed !== undefined && !isNaN(coords.speed)) {
+    const kmh = coords.speed * 3.6;
+    // Apply 3.5 km/h stationary deadband to suppress indoor/standing GPS speed jitter
+    return kmh >= 3.5 ? Math.round(kmh * 10) / 10 : 0.0;
+  }
+
+  // Method B: Fallback Haversine delta ONLY when accuracy is very tight (<= 15m)
+  // and displacement clearly exceeds combined horizontal uncertainty Circle of Confusion
   const now = timestamp || Date.now();
-  if (lastPhoneWatchPos && lastPhoneWatchTime) {
+  if (accuracy <= 15 && lastPhoneWatchPos && lastPhoneWatchTime && lastPhoneWatchAcc <= 15) {
     const dtSeconds = (now - lastPhoneWatchTime) / 1000;
-    // Between 0.4s and 12s
-    if (dtSeconds >= 0.4 && dtSeconds <= 12) {
+    if (dtSeconds >= 1.5 && dtSeconds <= 12) {
       const distM = computeMetersBetween(
         lastPhoneWatchPos.lat, lastPhoneWatchPos.lng,
         coords.latitude, coords.longitude
       );
-      // Filter out micro stationary GPS drift (< 1.5 meters)
-      if (distM >= 1.5) {
+      const minMovementThreshold = Math.max(8.0, (accuracy + lastPhoneWatchAcc) * 0.75);
+      if (distM >= minMovementThreshold) {
         const calculatedKmh = (distM / dtSeconds) * 3.6;
-        if (calculatedKmh <= 160) {
+        if (calculatedKmh >= 4.0 && calculatedKmh <= 150) {
           return Math.round(calculatedKmh * 10) / 10;
         }
       }
@@ -307,6 +316,7 @@ const startPhoneLocationWatch = () => {
       
       lastPhoneWatchPos = { lat, lng };
       lastPhoneWatchTime = position.timestamp || Date.now();
+      lastPhoneWatchAcc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
       phoneLocation.value = { lat, lng };
       
       // Auto-fallback: if motorcycle GPS module has no fix, use phone location and speed!
@@ -399,6 +409,7 @@ const getUserLocation = (silent = true) => {
       
       lastPhoneWatchPos = { lat, lng };
       lastPhoneWatchTime = position.timestamp || Date.now();
+      lastPhoneWatchAcc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
       phoneLocation.value = { lat, lng };
       
       // Emit the new location and speed to parent component

@@ -205,11 +205,21 @@ onMounted(() => {
 const addContact = async () => {
   if (!authStore.user) return;
 
+  const cleanName = newContact.value.name.trim().replace(/[<>]/g, '').slice(0, 80);
+  const cleanRel = newContact.value.relationship.trim().replace(/[<>]/g, '').slice(0, 50);
+  const cleanPhone = newContact.value.phone.trim();
+  const digitsOnly = cleanPhone.replace(/\D/g, '');
+
+  if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+    alert('Please enter a valid 10- to 12-digit mobile number (e.g. 09123456789 or +639123456789).');
+    return;
+  }
+
   try {
     const contactData = {
-      name: newContact.value.name,
-      phone: newContact.value.phone,
-      relationship: newContact.value.relationship,
+      name: cleanName,
+      phone: cleanPhone,
+      relationship: cleanRel,
       createdAt: Date.now()
     };
 

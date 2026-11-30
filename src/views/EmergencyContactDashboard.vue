@@ -935,7 +935,10 @@ const speedZoneLabel = computed(() => {
 });
 
 // -- Methods ----------------------------------------------------------------
-const logout = () => router.push('/emergency-login');
+const logout = () => {
+  sessionStorage.removeItem('vigilert_emergency_contact');
+  router.push('/emergency-login');
+};
 
 // -- Alert sound ------------------------------------------------------------
 let currentAudio = null;
@@ -1257,7 +1260,8 @@ const setupFirebaseListeners = () => {
 
     engineRunning.value = !!d.engineRunning;
 
-    const spd = d.speed || 0;
+    const rawSpd = Number(d.speed) || 0;
+    const spd = (rawSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) ? 0 : rawSpd;
     currentSpeed.value = spd;
     const wasOver = isOverSpeed.value;
     isOverSpeed.value = spd > speedLimit.value;

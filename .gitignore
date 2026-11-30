@@ -97,5 +97,9 @@ docs/
 # Arduino files (excluded from repository)  
 arduino/*.ino
 
-# Firebase admin SDK keys
-server/vigilance-shield-firebase-adminsdk-*
+# Firebase admin SDK keys & service accounts
+server/*firebase-adminsdk*.json
+*firebase-adminsdk*.json
+service-account*.json
+*.pem
+*.key

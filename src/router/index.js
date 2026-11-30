@@ -65,7 +65,8 @@ const routes = [
   {
     path: '/emergency-dashboard/:userId',
     name: 'EmergencyContactDashboard',
-    component: () => import(/* webpackChunkName: "emergency" */ '../views/EmergencyContactDashboard.vue')
+    component: () => import(/* webpackChunkName: "emergency" */ '../views/EmergencyContactDashboard.vue'),
+    meta: { requiresGuardianSession: true }
   },
   {
     path: '/profile',
@@ -111,9 +112,27 @@ router.beforeEach(async (to, from, next) => {
   }
 
   const requiresAuth = to.matched.some(record => record.meta.requiresAuth);
+  const requiresGuardianSession = to.matched.some(record => record.meta.requiresGuardianSession);
 
   if (requiresAuth && !authStore.isAuthenticated) {
     next('/login');
+  } else if (requiresGuardianSession && !authStore.isAuthenticated) {
+    // Verify emergency contact has authenticated via /emergency-login for this rider UID
+    let hasValidSession = false;
+    try {
+      const saved = sessionStorage.getItem('vigilert_emergency_contact');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.riderUid && (!to.params.userId || parsed.riderUid === to.params.userId)) {
+          hasValidSession = true;
+        }
+      }
+    } catch {}
+    if (!hasValidSession) {
+      next('/emergency-login');
+    } else {
+      next();
+    }
   } else if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
     next('/dashboard');
   } else {
