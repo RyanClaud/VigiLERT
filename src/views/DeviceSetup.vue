@@ -761,24 +761,55 @@ function copyResetCmd() {
   })
 }
 
+// Track local packet arrival timestamps per device so NTP clock skew or timestamp=0 never causes false Offline status
+const localDeviceSeenAt = ref({ helmet: 0, motorcycle: 0 })
+let initialDevicesSnapDone = false
+let prevLiveMpuSig = ''
+let liveTelemetryUnsub = null
+let alcoholTelemetryUnsub = null
+
 // Format timestamp to "X ago" or time string
-function formatLastSeen(ts) {
-  if (!ts) return 'Never'
-  const diffSec = Math.floor((Date.now() - ts) / 1000)
-  if (diffSec < 10) return 'Just now'
+function formatLastSeen(ts, key) {
+  const localSeen = localDeviceSeenAt.value[key] || 0
+  const effectiveTs = localSeen > 0 ? localSeen : Number(ts || 0)
+  if (!effectiveTs) return 'Never'
+  const diffSec = Math.max(0, Math.floor((Date.now() - effectiveTs) / 1000))
+  if (diffSec < 15) return 'Just now (Live)'
   if (diffSec < 60) return `${diffSec}s ago`
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`
   return `${Math.floor(diffSec / 3600)}h ago`
 }
 
-// Is the timestamp considered "online" (within 20 seconds)?
-function isOnline(ts, status) {
+// Is the device considered "online" (active stream within 30s or fresh timestamp)?
+function isOnline(ts, status, key) {
   if (status && status !== 'On') return false
+  const localSeen = localDeviceSeenAt.value[key] || 0
+  if (localSeen > 0 && Date.now() - localSeen <= 30000) return true
   if (!ts) return false
-  return Math.abs(Date.now() - Number(ts)) < 25000
+  return Math.abs(Date.now() - Number(ts)) < 45000
 }
 
 let devicesUnsub = null
+
+function rebuildDevicesList(val) {
+  if (!val) {
+    devices.value = []
+    return
+  }
+  const list = []
+  for (const [key, dev] of Object.entries(val)) {
+    const hb = dev.timestamp || dev.lastHeartbeat || dev.uptime || 0
+    list.push({
+      key, // 'motorcycle' | 'helmet'
+      online: isOnline(hb, dev.status, key),
+      lastSeen: formatLastSeen(hb, key),
+      timestamp: hb,
+    })
+  }
+  devices.value = list
+}
+
+let latestDevicesSnapshotVal = null
 
 function loadDevices() {
   const uid = authStore.user?.uid
@@ -787,30 +818,50 @@ function loadDevices() {
     return
   }
   loadingDevices.value = true
+  initialDevicesSnapDone = false
 
   const devicesRef = dbRef(database, `helmet_public/${uid}/devices`)
   devicesUnsub = onValue(devicesRef, (snapshot) => {
     loadingDevices.value = false
     const val = snapshot.val()
-    if (!val) {
-      devices.value = []
-      return
+    latestDevicesSnapshotVal = val
+    if (initialDevicesSnapDone && val) {
+      for (const [key, dev] of Object.entries(val)) {
+        if (dev && dev.status === 'On') {
+          localDeviceSeenAt.value[key] = Date.now()
+        }
+      }
     }
-
-    const list = []
-    for (const [key, dev] of Object.entries(val)) {
-      const hb = dev.timestamp || dev.lastHeartbeat || 0
-      list.push({
-        key, // 'motorcycle' | 'helmet'
-        online: isOnline(hb, dev.status),
-        lastSeen: formatLastSeen(hb),
-        timestamp: hb,
-      })
-    }
-    devices.value = list
+    initialDevicesSnapDone = true
+    rebuildDevicesList(val)
   }, (err) => {
     console.error('Error loading devices:', err)
     loadingDevices.value = false
+  })
+
+  // Also cross-verify Motorcycle via live MPU6050 telemetry stream
+  let initLive = false
+  liveTelemetryUnsub = onValue(dbRef(database, `helmet_public/${uid}/live`), (snap) => {
+    const live = snap.val()
+    if (!live) return
+    const sig = live.mpu6050 ? `${live.mpu6050.accelX}_${live.mpu6050.accelY}_${live.mpu6050.roll}` : ''
+    if ((initLive && sig && sig !== prevLiveMpuSig) || Boolean(live.engineRunning)) {
+      localDeviceSeenAt.value.motorcycle = Date.now()
+      if (latestDevicesSnapshotVal) rebuildDevicesList(latestDevicesSnapshotVal)
+    }
+    prevLiveMpuSig = sig
+    initLive = true
+  })
+
+  // Also cross-verify Helmet via live MQ-3 alcohol sensor stream
+  let initAlc = false
+  alcoholTelemetryUnsub = onValue(dbRef(database, `helmet_public/${uid}/alcohol/status`), (snap) => {
+    if (!snap.val()) return
+    if (initAlc) {
+      localDeviceSeenAt.value.helmet = Date.now()
+      if (latestDevicesSnapshotVal) rebuildDevicesList(latestDevicesSnapshotVal)
+    }
+    initAlc = true
   })
 }
 
@@ -836,5 +887,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (devicesUnsub) devicesUnsub()
+  if (liveTelemetryUnsub) liveTelemetryUnsub()
+  if (alcoholTelemetryUnsub) alcoholTelemetryUnsub()
 })
 </script>

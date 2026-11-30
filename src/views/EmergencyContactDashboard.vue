@@ -892,7 +892,7 @@ const antiTheftAlert = ref({
 });
 
 // -- Heartbeat tracking -----------------------------------------------------
-const DISCONNECT_TIMEOUT      = 10000;
+const DISCONNECT_TIMEOUT      = 30000;
 const lastHelmetUpdate        = ref(0);
 const lastMotorcycleUpdate    = ref(0);
 let helmetDisconnectTimer     = null;
@@ -1254,11 +1254,20 @@ const setupFirebaseListeners = () => {
   }, 5000);
 
   // -- 3. Live data (engine, speed, location, crash flag) -------------------
+  let ecLiveInitDone = false;
+  let ecPrevMpuSig = '';
   onValue(dbRef(database, `helmet_public/${userUID}/live`), snap => {
     const d = snap.val();
     if (!d) return;
 
     engineRunning.value = !!d.engineRunning;
+    const mpuSig = d.mpu6050 ? `${d.mpu6050.accelX}_${d.mpu6050.accelY}_${d.mpu6050.accelZ}_${d.mpu6050.roll}` : '';
+    if ((ecLiveInitDone && mpuSig && mpuSig !== ecPrevMpuSig) || Boolean(d.engineRunning)) {
+      lastMotorcycleUpdate.value = Date.now();
+      if (!motorcyclePaired.value) motorcyclePaired.value = true;
+    }
+    ecPrevMpuSig = mpuSig;
+    ecLiveInitDone = true;
 
     const rawSpd = Number(d.speed) || 0;
     const spd = (rawSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) ? 0 : rawSpd;

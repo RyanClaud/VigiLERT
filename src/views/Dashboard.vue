@@ -1507,6 +1507,16 @@ const setupFirebaseListeners = () => {
         value: sensorValue,
         lastUpdate: Date.now()
       };
+
+      // ✅ Cross-verify Helmet connection from live MQ-3 sensor stream (after initial snapshot)
+      if (helmetInitialLoadDone) {
+        lastHelmetUpdate.value = Date.now();
+        if (!helmetPaired.value) {
+          helmetPaired.value = true;
+          helmetRawConnected.value = true;
+          console.log('[HELMET] Active MQ-3 alcohol stream received -> marked as CONNECTED');
+        }
+      }
       
       // ✅ Determine alcohol danger status
       const isAlcoholDanger = status === "Danger" || status === "danger" || status === "DANGER" || data.detected === true || (sensorValue >= 1500 && sensorValue > 0);
@@ -1548,7 +1558,6 @@ const setupFirebaseListeners = () => {
           set(dbRef(database, `${uid}/engineControl/startButton`), false);
           set(dbRef(database, `${uid}/engineControl/engineRunning`), false);
           set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), false);
-          set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), false);
           
           alerts.value.unshift({
             type: 'alcohol',
@@ -1604,10 +1613,28 @@ const setupFirebaseListeners = () => {
     return;
   }
   let isInitialLiveCrashCheck = true;
+  let isInitialLiveSnapshot = true;
+  let previousLiveMpuSignature = '';
   onValue(helmetPublicRef.value, (snapshot) => {
     const data = snapshot.val();
     if (data?.live) {
       const liveData = data.live;
+      const mpuSig = liveData.mpu6050
+        ? `${liveData.mpu6050.accelX}_${liveData.mpu6050.accelY}_${liveData.mpu6050.accelZ}_${liveData.mpu6050.roll}_${liveData.mpu6050.pitch}_${liveData.timestamp || ''}`
+        : `${liveData.timestamp || ''}`;
+      const isHardwareTelemetryChange = !isInitialLiveSnapshot && (mpuSig !== previousLiveMpuSignature || Boolean(liveData.engineRunning));
+      previousLiveMpuSignature = mpuSig;
+      isInitialLiveSnapshot = false;
+
+      // ✅ Cross-verify Motorcycle connection from live MPU6050 / Relay telemetry stream (updates every 250ms from ESP32)
+      if (isHardwareTelemetryChange || Boolean(liveData.engineRunning)) {
+        lastMotorcycleUpdate.value = Date.now();
+        if (!motorcyclePaired.value) {
+          motorcyclePaired.value = true;
+          motorcycleRawConnected.value = true;
+          console.log('[MOTORCYCLE] Live hardware telemetry stream active -> marked as CONNECTED');
+        }
+      }
       const rawLat = Number(liveData.locationLat);
       const rawLng = Number(liveData.locationLng);
       const isGpsValid = Boolean(liveData.gpsValid);
@@ -1876,6 +1903,9 @@ const setupFirebaseListeners = () => {
 
   // ✅ Real-time device connection monitoring (helmet & motorcycle)
   setupDeviceListeners();
+
+  // ✅ Setup engine control listeners once userId is authenticated
+  setupEngineStatusListener();
 
   // ✅ NEW: Listen for anti-theft alerts
   setupAntiTheftListener();
@@ -2157,16 +2187,20 @@ const startGPSSpeedMonitoring = (silent = true) => {
           recordTripPoint(lat, lng, finalSpeed, 'phone_auto_fallback');
         }
 
-        // Non-destructive update in Firebase live
+        // Non-destructive update in Firebase live (preserve hardware timestamp so we never mask ESP32 heartbeat)
         if (userId.value) {
           const locationRef = dbRef(database, `helmet_public/${userId.value}/live`);
-          update(locationRef, {
+          const livePatch = {
             locationLat: lat,
             locationLng: lng,
             speed: finalSpeed,
-            timestamp: Date.now(),
+            phoneTimestamp: Date.now(),
             gpsSource: 'phone_auto_fallback'
-          }).catch(() => {});
+          };
+          if (!motorcyclePaired.value) {
+            livePatch.timestamp = Date.now();
+          }
+          update(locationRef, livePatch).catch(() => {});
         }
       }
     },
@@ -2813,108 +2847,139 @@ let previousHelmetHeartbeat = null;
 let previousMotorcycleHeartbeat = null;
 let helmetInitialLoadDone = false;
 let motorcycleInitialLoadDone = false;
+let helmetDeviceUnsub = null;
+let motorcycleDeviceUnsub = null;
 
-// ✅ BEST SOLUTION: Real-time Firebase listeners for device status
+// ✅ MULTI-CHANNEL REAL-TIME DEVICE LISTENERS (Immune to NTP clock skew & timestamp=0 suppression)
 const setupDeviceListeners = () => {
   if (!userId.value) return;
   console.log('[DEVICE LISTENERS] Setting up real-time device status monitoring...');
-  
-  // ✅ Helmet real-time listener (verifies active freshness to prevent offline false-positives)
-  const helmetRef = dbRef(database, `helmet_public/${userId.value}/devices/helmet`);
-  onValue(helmetRef, (snapshot) => {
+
+  if (typeof helmetDeviceUnsub === 'function') {
+    try { helmetDeviceUnsub(); } catch {}
+    helmetDeviceUnsub = null;
+  }
+  if (typeof motorcycleDeviceUnsub === 'function') {
+    try { motorcycleDeviceUnsub(); } catch {}
+    motorcycleDeviceUnsub = null;
+  }
+
+  helmetInitialLoadDone = false;
+  motorcycleInitialLoadDone = false;
+  previousHelmetHeartbeat = null;
+  previousMotorcycleHeartbeat = null;
+
+  // ✅ 1. Helmet real-time listener
+  const helmetDeviceRef = dbRef(database, `helmet_public/${userId.value}/devices/helmet`);
+  helmetDeviceUnsub = onValue(helmetDeviceRef, (snapshot) => {
     const data = snapshot.val();
     console.log('[HELMET] Firebase update received:', data);
-    
+
     if (!data || data.status !== 'On') {
+      helmetInitialLoadDone = true;
       if (helmetPaired.value) {
-        console.log('[HELMET] Marking as DISCONNECTED');
+        console.log('[HELMET] Marking as DISCONNECTED (status !== On)');
         helmetPaired.value = false;
         helmetRawConnected.value = false;
       }
       return;
     }
 
-    // Check if heartbeat timestamp is actually fresh (< 25s)
-    const hbTime = Number(data.timestamp || data.lastHeartbeat || 0);
+    const hbTime = Number(data.timestamp || data.lastHeartbeat || data.uptime || 0);
     const now = Date.now();
-    const isStale = (hbTime > 0 && Math.abs(now - hbTime) > 25000);
 
-    if (isStale) {
-      console.log(`[HELMET] Persisted heartbeat is stale (${((now - hbTime)/1000).toFixed(1)}s old) — device is OFFLINE`);
-      if (helmetPaired.value) {
-        helmetPaired.value = false;
-        helmetRawConnected.value = false;
+    if (!helmetInitialLoadDone) {
+      helmetInitialLoadDone = true;
+      previousHelmetHeartbeat = hbTime;
+      // On initial page load snapshot, check if timestamp is within 45s (if NTP synced)
+      const isFreshInitial = hbTime > 0 && Math.abs(now - hbTime) <= 45000;
+      if (isFreshInitial) {
+        lastHelmetUpdate.value = now;
+        helmetPaired.value = true;
+        helmetRawConnected.value = true;
+        console.log('[HELMET] Initial heartbeat fresh -> CONNECTED');
+      } else {
+        console.log('[HELMET] Initial snapshot persisted; waiting for next live heartbeat or alcohol stream...');
       }
       return;
     }
 
-    // Live heartbeat confirmed
+    // Any subsequent Firebase event on devices/helmet with status === 'On' is a LIVE transmission!
+    // Never reject due to wall-clock skew between ESP32 and browser.
+    previousHelmetHeartbeat = hbTime;
     lastHelmetUpdate.value = now;
     if (!helmetPaired.value) {
       helmetPaired.value = true;
       helmetRawConnected.value = true;
-      console.log('[HELMET] Live heartbeat active, marked as CONNECTED');
+      console.log('[HELMET] Live heartbeat confirmed -> CONNECTED');
     }
   });
-  
-  // ✅ Motorcycle real-time listener (verifies active freshness to prevent offline false-positives)
-  const motorcycleRef = dbRef(database, `helmet_public/${userId.value}/devices/motorcycle`);
-  onValue(motorcycleRef, (snapshot) => {
+
+  // ✅ 2. Motorcycle real-time listener
+  const motorcycleDeviceRef = dbRef(database, `helmet_public/${userId.value}/devices/motorcycle`);
+  motorcycleDeviceUnsub = onValue(motorcycleDeviceRef, (snapshot) => {
     const data = snapshot.val();
     console.log('[MOTORCYCLE] Firebase update received:', data);
-    
+
     if (!data || data.status !== 'On') {
-      if (motorcyclePaired.value) {
-        console.log('[MOTORCYCLE] Marking as DISCONNECTED');
+      motorcycleInitialLoadDone = true;
+      if (motorcyclePaired.value && !engineRunning.value) {
+        console.log('[MOTORCYCLE] Marking as DISCONNECTED (status !== On)');
         motorcyclePaired.value = false;
         motorcycleRawConnected.value = false;
       }
       return;
     }
 
-    // Check if heartbeat timestamp is actually fresh (< 25s)
-    const hbTime = Number(data.timestamp || data.lastHeartbeat || 0);
+    const hbTime = Number(data.timestamp || data.lastHeartbeat || data.uptime || 0);
     const now = Date.now();
-    const isStale = (hbTime > 0 && Math.abs(now - hbTime) > 25000);
 
-    if (isStale) {
-      console.log(`[MOTORCYCLE] Persisted heartbeat is stale (${((now - hbTime)/1000).toFixed(1)}s old) — device is OFFLINE`);
-      if (motorcyclePaired.value) {
-        motorcyclePaired.value = false;
-        motorcycleRawConnected.value = false;
+    if (!motorcycleInitialLoadDone) {
+      motorcycleInitialLoadDone = true;
+      previousMotorcycleHeartbeat = hbTime;
+      const isFreshInitial = (hbTime > 0 && Math.abs(now - hbTime) <= 45000) || Boolean(data.engineRunning) || Boolean(engineRunning.value);
+      if (isFreshInitial) {
+        lastMotorcycleUpdate.value = now;
+        motorcyclePaired.value = true;
+        motorcycleRawConnected.value = true;
+        console.log('[MOTORCYCLE] Initial heartbeat fresh -> CONNECTED');
+      } else {
+        console.log('[MOTORCYCLE] Initial snapshot persisted; waiting for next live heartbeat or telemetry update...');
       }
       return;
     }
 
-    // Live heartbeat confirmed
+    // Any subsequent Firebase event on devices/motorcycle with status === 'On' is a LIVE transmission!
+    previousMotorcycleHeartbeat = hbTime;
     lastMotorcycleUpdate.value = now;
     if (!motorcyclePaired.value) {
       motorcyclePaired.value = true;
       motorcycleRawConnected.value = true;
-      console.log('[MOTORCYCLE] Live heartbeat active, marked as CONNECTED');
+      console.log('[MOTORCYCLE] Live heartbeat confirmed -> CONNECTED');
     }
   });
 };
 
-// ✅ FIX: Timeout check based on local browser timestamp when Firebase heartbeat arrived
+// ✅ Timeout check based on local browser timestamp when ANY Firebase packet arrived from the device
 let heartbeatCheckInterval = null;
+const DEVICE_HEARTBEAT_TIMEOUT_MS = 30000; // 30s buffer prevents false drops during GSM/GPS polling
 
 const checkDeviceTimeouts = () => {
   const now = Date.now();
-  
+
   const timeSinceHelmetUpdate = lastHelmetUpdate.value > 0 ? now - lastHelmetUpdate.value : Infinity;
   const timeSinceMotorcycleUpdate = lastMotorcycleUpdate.value > 0 ? now - lastMotorcycleUpdate.value : Infinity;
-  
-  // Helmet timeout check (20 seconds)
-  if (helmetPaired.value && timeSinceHelmetUpdate > 20000) {
-    console.log(`[HELMET] ⚠️ No heartbeat for ${(timeSinceHelmetUpdate/1000).toFixed(1)}s - marking as DISCONNECTED`);
+
+  // Helmet timeout check (30 seconds of complete silence across both heartbeat and alcohol streams)
+  if (helmetPaired.value && timeSinceHelmetUpdate > DEVICE_HEARTBEAT_TIMEOUT_MS) {
+    console.log(`[HELMET] ⚠️ No packets for ${(timeSinceHelmetUpdate / 1000).toFixed(1)}s - marking as DISCONNECTED`);
     helmetPaired.value = false;
     helmetRawConnected.value = false;
   }
-  
-  // Motorcycle timeout check (20 seconds)
-  if (motorcyclePaired.value && timeSinceMotorcycleUpdate > 20000) {
-    console.log(`[MOTORCYCLE] ⚠️ No heartbeat for ${(timeSinceMotorcycleUpdate/1000).toFixed(1)}s - marking as DISCONNECTED`);
+
+  // Motorcycle timeout check (30 seconds of complete silence across both heartbeat and live telemetry streams)
+  if (motorcyclePaired.value && timeSinceMotorcycleUpdate > DEVICE_HEARTBEAT_TIMEOUT_MS) {
+    console.log(`[MOTORCYCLE] ⚠️ No packets for ${(timeSinceMotorcycleUpdate / 1000).toFixed(1)}s - marking as DISCONNECTED`);
     motorcyclePaired.value = false;
     motorcycleRawConnected.value = false;
   }
@@ -2946,7 +3011,7 @@ onMounted(() => {
   watch(userId, (newUserId, oldUserId) => {
     if (newUserId && newUserId !== oldUserId) {
       console.log('[AUTH] User authenticated:', newUserId);
-      setupFirebaseListeners();  // ✅ CRITICAL: Setup alcohol and other listeners
+      setupFirebaseListeners();  // ✅ CRITICAL: Setup alcohol, live, and device listeners
     } else if (!newUserId && oldUserId) {
       console.log('[AUTH] User logged out');
       // Clear data when user logs out
@@ -2968,12 +3033,6 @@ onMounted(() => {
       endTripSessionAndSave();
     }
   });
-  
-  // ✅ Setup real-time device listeners (instant updates)
-  setupDeviceListeners();
-  
-  // ✅ Setup engine control listeners
-  setupEngineStatusListener();
   
   // ✅ Start backup timeout check (every 2 seconds)
   heartbeatCheckInterval = setInterval(checkDeviceTimeouts, 2000);
@@ -3086,8 +3145,7 @@ const toggleEngine = async () => {
       set(dbRef(database, `${uid}/engineControl/startButton`), nextState),
       set(dbRef(database, `${uid}/engineControl/stopButton`), !nextState),
       set(dbRef(database, `${uid}/engineControl/engineRunning`), nextState),
-      set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), nextState),
-      set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), nextState)
+      set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), nextState)
     ];
     if (nextState) {
       updates.push(set(dbRef(database, `helmet_public/${uid}/live/crashDetected`), false));
@@ -3197,7 +3255,6 @@ const syncEngineStatus = async () => {
         set(dbRef(database, `${uid}/engineControl/startButton`), false);
         set(dbRef(database, `${uid}/engineControl/engineRunning`), false);
         set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), false);
-        set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), false);
       }
     }
   } catch (error) {

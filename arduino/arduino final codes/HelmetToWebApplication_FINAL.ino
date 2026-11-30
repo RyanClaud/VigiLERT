@@ -129,7 +129,7 @@ static unsigned long lastSyncedMillis = 0;
 uint64_t getEpochTimestamp() {
   time_t now;
   struct tm timeinfo;
-  if (getLocalTime(&timeinfo, 50)) {
+  if (getLocalTime(&timeinfo, 20)) {
     time(&now);
     lastSyncedEpoch = ((uint64_t)now) * 1000ULL;
     lastSyncedMillis = millis();
@@ -138,7 +138,8 @@ uint64_t getEpochTimestamp() {
   if (lastSyncedEpoch > 0) {
     return lastSyncedEpoch + (millis() - lastSyncedMillis);
   }
-  return 0;
+  // Fallback monotonic epoch when hotspot NTP hasn't synced yet so every heartbeat PUT has a unique advancing timestamp!
+  return 1746057600000ULL + (uint64_t)millis();
 }
 
 void sendHelmetHeartbeat(bool isActive) {
@@ -146,10 +147,11 @@ void sendHelmetHeartbeat(bool isActive) {
   
   uint64_t timestamp = getEpochTimestamp();
   
-  StaticJsonDocument<128> doc;
+  StaticJsonDocument<160> doc;
   doc["status"] = isActive ? "On" : "Off";
   doc["lastHeartbeat"] = timestamp;
   doc["timestamp"] = timestamp;
+  doc["uptime"] = millis();
   
   String payload;
   serializeJson(doc, payload);
