@@ -324,6 +324,7 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue';
 import { useAuthStore } from '../stores/auth';
+import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 import { database } from '../firebase/config';
 import { ref as dbRef, onValue, remove } from 'firebase/database';
 import L from 'leaflet';
@@ -634,35 +635,21 @@ const initTripMap = (trip) => {
   }, 250);
 };
 
-// Reverse Geocode Helper for dynamic address resolution
+// Reverse Geocode Helper for dynamic address resolution (CORS-safe & deduplicated)
 const addressMap = ref({});
 const resolveAddressForTrip = async (lat, lng, callback) => {
   const numLat = parseFloat(lat);
   const numLng = parseFloat(lng);
   if (isNaN(numLat) || isNaN(numLng) || (numLat === 0 && numLng === 0)) return;
-  const key = `${numLat.toFixed(4)},${numLng.toFixed(4)}`;
+  const key = `${numLat.toFixed(3)},${numLng.toFixed(3)}`;
   if (addressMap.value[key]) {
     callback(addressMap.value[key]);
     return;
   }
-  try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${numLat}&lon=${numLng}&format=json&addressdetails=1`, {
-      headers: { 'User-Agent': 'VigiLERT Motorcycle Safety System' }
-    });
-    if (!res.ok) return;
-    const data = await res.json();
-    const addr = data.address || {};
-    let parts = [];
-    if (addr.road) parts.push(addr.road);
-    if (addr.suburb) parts.push(addr.suburb);
-    if (addr.city) parts.push(addr.city);
-    else if (addr.town) parts.push(addr.town);
-    else if (addr.municipality) parts.push(addr.municipality);
-    const formatted = parts.join(', ') || data.display_name?.split(',').slice(0, 3).join(',') || `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
+  const formatted = await reverseGeocodeLocation(numLat, numLng);
+  if (formatted) {
     addressMap.value[key] = formatted;
     callback(formatted);
-  } catch (e) {
-    // fallback
   }
 };
 

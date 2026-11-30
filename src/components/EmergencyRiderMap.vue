@@ -120,6 +120,7 @@
 
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -153,23 +154,7 @@ function formatLatLng(lat, lng) {
 
 async function reverseGeocode(lat, lng) {
   if (!lat || !lng) return null;
-  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  if (addressCache.has(key)) return addressCache.get(key);
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
-      { headers: { 'User-Agent': 'VigiLERT-Emergency-Dashboard' } }
-    );
-    if (!res.ok) throw new Error('geocode failed');
-    const data = await res.json();
-    const a = data.address;
-    let addr = [a.road, a.suburb, a.city || a.town || a.municipality]
-      .filter(Boolean).join(', ') || data.display_name;
-    addressCache.set(key, addr);
-    return addr;
-  } catch {
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  }
+  return reverseGeocodeLocation(lat, lng);
 }
 
 function createRiderIcon() {

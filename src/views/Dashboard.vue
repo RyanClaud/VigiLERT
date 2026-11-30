@@ -973,6 +973,7 @@ import RecentAlerts from '../components/RecentAlerts.vue';
 import {
   sendMobilePushNotification
 } from '../utils/pushNotifications';
+import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 
 const authStore = useAuthStore();
 
@@ -2284,35 +2285,9 @@ const updateTripStatistics = (speed) => {
 const activeTripSession = ref(null);
 let tripSaveTimeout = null;
 
-// Reverse geocode cache to reduce network calls
-const geocodeCache = new Map();
+// Unified reverse geocoding with request deduplication and caching
 const reverseGeocodeCoord = async (lat, lng) => {
-  const numLat = parseFloat(lat);
-  const numLng = parseFloat(lng);
-  if (isNaN(numLat) || isNaN(numLng) || (numLat === 0 && numLng === 0)) return null;
-  const key = `${numLat.toFixed(4)},${numLng.toFixed(4)}`;
-  if (geocodeCache.has(key)) return geocodeCache.get(key);
-
-  try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${numLat}&lon=${numLng}&format=json&addressdetails=1`, {
-      headers: { 'User-Agent': 'VigiLERT Motorcycle Safety System' }
-    });
-    if (!res.ok) throw new Error('Geocoding failed');
-    const data = await res.json();
-    const addr = data.address || {};
-    let parts = [];
-    if (addr.road) parts.push(addr.road);
-    if (addr.suburb) parts.push(addr.suburb);
-    if (addr.city) parts.push(addr.city);
-    else if (addr.town) parts.push(addr.town);
-    else if (addr.municipality) parts.push(addr.municipality);
-    let formatted = parts.join(', ');
-    if (!formatted) formatted = data.display_name?.split(',').slice(0, 3).join(',') || `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
-    geocodeCache.set(key, formatted);
-    return formatted;
-  } catch (e) {
-    return `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`;
-  }
+  return reverseGeocodeLocation(lat, lng);
 };
 
 // Haversine formula to compute distance in km
@@ -3568,15 +3543,13 @@ const fetchWeather = async () => {
     const data = await response.json();
     const current = data.current;
     
-    // Get location name using reverse geocoding
-    const locationUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`;
-    const locationResponse = await fetch(locationUrl);
-    const locationData = await locationResponse.json();
+    // Get location name using CORS-safe cached reverse geocoding
+    const cityLocationName = await reverseGeocodeLocation(lat, lng, { shortCityOnly: true });
     
     weather.value = {
       loading: false,
       error: null,
-      location: locationData.address?.city || locationData.address?.town || locationData.address?.municipality || locationData.address?.village || locationData.address?.county || locationData.address?.state || 'Current Location',
+      location: cityLocationName || 'Current Location',
       temperature: Math.round(current.temperature_2m),
       feelsLike: Math.round(current.apparent_temperature),
       description: getWeatherDescription(current.weather_code),

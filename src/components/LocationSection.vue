@@ -142,6 +142,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuthStore } from '../stores/auth';
+import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 
 const authStore = useAuthStore();
 
@@ -175,50 +176,10 @@ function formatLatLng(lat, lng) {
   return lat && lng ? `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}` : 'N/A';
 }
 
-// ✅ NEW: Reverse Geocoding Function
+// ✅ CORS-safe deduplicated Reverse Geocoding Function
 async function reverseGeocode(lat, lng) {
   if (!lat || !lng) return null;
-  
-  // Check cache first
-  const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  if (addressCache.value.has(cacheKey)) {
-    return addressCache.value.get(cacheKey);
-  }
-  
-  try {
-    // Use OpenStreetMap Nominatim API (free, no key needed)
-    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'VigiLERT Motorcycle Safety System'
-      }
-    });
-    
-    if (!response.ok) throw new Error('Geocoding failed');
-    
-    const data = await response.json();
-    
-    // Format address nicely
-    const address = data.address;
-    let formattedAddress = '';
-    
-    if (address.road) formattedAddress += address.road;
-    if (address.suburb) formattedAddress += (formattedAddress ? ', ' : '') + address.suburb;
-    if (address.city) formattedAddress += (formattedAddress ? ', ' : '') + address.city;
-    else if (address.town) formattedAddress += (formattedAddress ? ', ' : '') + address.town;
-    else if (address.municipality) formattedAddress += (formattedAddress ? ', ' : '') + address.municipality;
-    
-    if (!formattedAddress) formattedAddress = data.display_name;
-    
-    // Cache the result
-    addressCache.value.set(cacheKey, formattedAddress);
-    
-    console.log('[Geocoding] Address found:', formattedAddress);
-    return formattedAddress;
-  } catch (error) {
-    console.error('[Geocoding] Error:', error);
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  }
+  return reverseGeocodeLocation(lat, lng);
 }
 
 let mapInstance = null;
@@ -366,7 +327,11 @@ const updateLocationBySource = async () => {
   
   // Update map if location changed
   if (mapInstance && marker && newLocation.lat && newLocation.lng) {
-    mapInstance.setView([newLocation.lat, newLocation.lng], 15);
+    const prevLatLng = marker.getLatLng();
+    const movedMeters = prevLatLng ? computeMetersBetween(prevLatLng.lat, prevLatLng.lng, newLocation.lat, newLocation.lng) : 999;
+    if (movedMeters > 15 || !currentAddress.value || currentAddress.value === 'Loading address...') {
+      mapInstance.setView([newLocation.lat, newLocation.lng], mapInstance.getZoom() || 15);
+    }
     marker.setLatLng([newLocation.lat, newLocation.lng]);
     
     // ✅ Update marker icon based on GPS source
