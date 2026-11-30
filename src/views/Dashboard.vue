@@ -44,32 +44,6 @@
               <span class="material-icons text-xs text-[#00B85C]">schedule</span>
               <span>{{ getCurrentTime() }}</span>
             </div>
-            <span>•</span>
-            <!-- Mobile Push Notification Control Pill -->
-            <div class="flex items-center gap-2">
-              <button
-                v-if="pushPermissionState !== 'granted'"
-                @click="enableMobilePush"
-                class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 text-xs font-semibold transition-all shadow-sm"
-                title="Enable native mobile push notifications for Crash, Theft, Alcohol & Speed alerts"
-              >
-                <span class="material-icons text-sm animate-bounce">notifications_active</span>
-                <span>{{ pushPermissionState === 'denied' ? 'Push Blocked (Check Browser Settings)' : 'Enable Mobile Push Alerts' }}</span>
-              </button>
-              <div v-else class="flex items-center gap-1.5">
-                <span class="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold">
-                  <span class="material-icons text-xs">notifications_active</span>
-                  Mobile Push Active
-                </span>
-                <button
-                  @click="sendTestPushAlert"
-                  class="px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-[11px] font-medium transition-all"
-                  title="Send a test mobile push notification to this device"
-                >
-                  Test Push
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -1030,32 +1004,10 @@ import LocationSection from '../components/LocationSection.vue';
 import SpeedDataSection from '../components/SpeedDataSection.vue';
 import RecentAlerts from '../components/RecentAlerts.vue';
 import {
-  getNotificationPermission,
-  requestPushPermission,
   sendMobilePushNotification
 } from '../utils/pushNotifications';
 
 const authStore = useAuthStore();
-
-// Mobile Push Notification state & actions
-const pushPermissionState = ref(getNotificationPermission());
-
-const enableMobilePush = async () => {
-  const uid = authStore.user?.uid || 'DMIARybyNHVhzwAmrx2QQjdpSb13';
-  const result = await requestPushPermission({ uid, role: 'rider' });
-  pushPermissionState.value = result.permission || getNotificationPermission();
-};
-
-const sendTestPushAlert = async () => {
-  await sendMobilePushNotification({
-    title: '🚨 VigiLERT Mobile Push Test',
-    body: 'Real-time Crash, Anti-Theft, Alcohol, Helmet, and Speed push notifications are working on your device!',
-    type: 'crash',
-    tag: 'vigilert-test-' + Date.now(),
-    url: '/dashboard',
-    force: true
-  });
-};
 
 // States
 const riderStatus = ref('Inactive');

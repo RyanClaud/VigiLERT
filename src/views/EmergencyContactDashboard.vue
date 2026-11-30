@@ -81,27 +81,30 @@
               </div>
             </div>
 
-            <!-- Logout & Mobile Push Controls -->
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <button
-                v-if="pushPermissionState === 'default'"
-                @click="enableMobilePush"
-                class="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg transition-all flex items-center gap-1.5"
-              >
-                <span class="material-icons text-sm animate-bounce">notifications_active</span>
-                <span>Enable Mobile Push</span>
-              </button>
-              <div
-                v-else-if="pushPermissionState === 'granted'"
-                class="bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2"
-              >
-                <span class="material-icons text-sm text-emerald-400">notifications_active</span>
-                <span>Push Active</span>
+            <!-- Logout & Mobile Push Notification Toggle Switch -->
+            <div class="flex flex-wrap items-center justify-end gap-3">
+              <div class="flex items-center gap-2.5 bg-white/10 backdrop-blur-md border border-white/20 px-3.5 py-2 rounded-xl">
+                <span class="material-icons text-sm" :class="mobilePushEnabled ? 'text-emerald-400' : 'text-white/50'">
+                  {{ mobilePushEnabled ? 'notifications_active' : 'notifications_off' }}
+                </span>
+                <span class="text-xs font-semibold text-white">Mobile Push</span>
                 <button
-                  @click="sendTestPushAlert"
-                  class="px-2 py-0.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/50 text-white text-[11px] font-bold transition-all"
+                  type="button"
+                  role="switch"
+                  :aria-checked="mobilePushEnabled"
+                  @click="handleToggleMobilePush"
+                  :class="[
+                    'relative inline-flex h-5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
+                    mobilePushEnabled ? 'bg-emerald-500' : 'bg-white/20'
+                  ]"
+                  title="Turn Mobile Push Notifications On or Off"
                 >
-                  Test
+                  <span
+                    :class="[
+                      'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                      mobilePushEnabled ? 'translate-x-5' : 'translate-x-0'
+                    ]"
+                  />
                 </button>
               </div>
               <button @click="logout" class="bg-white/10 hover:bg-white/20 border border-white/30 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2">
@@ -825,28 +828,21 @@ import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged 
 import EmergencyRiderMap from '../components/EmergencyRiderMap.vue';
 import {
   getNotificationPermission,
-  requestPushPermission,
+  isPushEnabled,
+  togglePushNotifications,
   sendMobilePushNotification
 } from '../utils/pushNotifications';
 
 const router = useRouter();
 const route  = useRoute();
+const mobilePushEnabled = ref(isPushEnabled());
 const pushPermissionState = ref(getNotificationPermission());
 
-const enableMobilePush = async () => {
-  const res = await requestPushPermission({ uid: userUID, role: 'guardian' });
-  pushPermissionState.value = res.permission;
-};
-
-const sendTestPushAlert = async () => {
-  await sendMobilePushNotification({
-    title: '🔔 VigiLERT Guardian Push Test',
-    body: `Mobile push alerts are active for monitoring ${riderName.value}!`,
-    type: 'info',
-    tag: 'vigilert-guardian-test-push',
-    url: `/emergency-dashboard/${userUID}`,
-    force: true
-  });
+const handleToggleMobilePush = async () => {
+  const nextState = !mobilePushEnabled.value;
+  const res = await togglePushNotifications(nextState, { uid: userUID, role: 'guardian' });
+  mobilePushEnabled.value = res.enabled;
+  pushPermissionState.value = res.permission || getNotificationPermission();
 };
 
 // userUID comes from the route param set at login � never hardcoded

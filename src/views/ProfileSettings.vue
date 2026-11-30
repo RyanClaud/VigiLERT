@@ -314,6 +314,76 @@
         </div>
 
         <!-- ======================================================== -->
+        <!-- MOBILE PUSH NOTIFICATIONS PREFERENCES                    -->
+        <!-- ======================================================== -->
+        <div class="bg-[#0B2540]/80 border border-white/10 rounded-3xl p-6 sm:p-7 shadow-xl backdrop-blur-md">
+          <div class="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <span class="material-icons text-[#00B85C] text-xl">notifications_active</span>
+              <span>Mobile Push Notifications</span>
+            </h2>
+            <span
+              :class="[
+                'text-[11px] font-bold px-2.5 py-1 rounded-full border',
+                mobilePushEnabled
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : pushPermission === 'denied'
+                    ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                    : 'bg-slate-500/15 text-slate-300 border-white/10'
+              ]"
+            >
+              {{ mobilePushEnabled ? 'Active' : pushPermission === 'denied' ? 'Blocked in Browser' : 'Disabled' }}
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between gap-4 bg-[#061B2B]/80 border border-white/10 rounded-2xl p-4">
+            <div class="space-y-1">
+              <p class="text-sm font-bold text-white flex items-center gap-2">
+                <span>Real-Time Safety Push Alerts</span>
+              </p>
+              <p class="text-xs text-slate-300 leading-relaxed">
+                Receive instant mobile push notifications and haptic vibration alerts for Crash Detection, Anti-Theft Alarms, Alcohol Detection, Helmet Disconnect, Overspeed, and Emergency SOS broadcasts.
+              </p>
+              <p v-if="pushPermission === 'denied'" class="text-[11px] text-amber-300 font-semibold pt-1 flex items-center gap-1">
+                <span class="material-icons text-xs">info</span>
+                <span>Notification permission is blocked in your browser site settings. Allow notifications in browser settings to turn this on.</span>
+              </p>
+            </div>
+
+            <!-- Toggle Switch Button -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="mobilePushEnabled"
+              :disabled="isTogglingPush"
+              @click="handleToggleMobilePush"
+              :class="[
+                'relative inline-flex h-7 w-14 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50',
+                mobilePushEnabled ? 'bg-[#00B85C] shadow-lg shadow-[#00B85C]/30' : 'bg-slate-700'
+              ]"
+              title="Toggle Mobile Push Notifications On or Off"
+            >
+              <span class="sr-only">Toggle Mobile Push Notifications</span>
+              <span
+                :class="[
+                  'pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out flex items-center justify-center',
+                  mobilePushEnabled ? 'translate-x-7' : 'translate-x-0'
+                ]"
+              >
+                <span
+                  :class="[
+                    'material-icons text-[14px]',
+                    mobilePushEnabled ? 'text-[#00B85C]' : 'text-slate-400'
+                  ]"
+                >
+                  {{ mobilePushEnabled ? 'notifications_active' : 'notifications_off' }}
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- ======================================================== -->
         <!-- PASSWORD MANAGEMENT & MANUAL LOGIN SETUP                 -->
         <!-- ======================================================== -->
         <div class="bg-[#0B2540]/80 border border-white/10 rounded-3xl p-6 sm:p-7 shadow-xl backdrop-blur-md">
@@ -552,6 +622,11 @@ import {
   sendPasswordResetEmail
 } from 'firebase/auth';
 import { ref as dbRef, update } from 'firebase/database';
+import {
+  getNotificationPermission,
+  isPushEnabled,
+  togglePushNotifications
+} from '../utils/pushNotifications';
 
 const authStore = useAuthStore();
 const currentUser = computed(() => authStore.user || auth.currentUser);
@@ -565,6 +640,40 @@ const isUpdatingProfile = ref(false);
 const isUpdatingPassword = ref(false);
 const isSendingResetEmail = ref(false);
 const showPassword = ref(false);
+
+// Mobile Push Notification Toggle State
+const mobilePushEnabled = ref(isPushEnabled());
+const pushPermission = ref(getNotificationPermission());
+const isTogglingPush = ref(false);
+
+const handleToggleMobilePush = async () => {
+  if (isTogglingPush.value) return;
+  isTogglingPush.value = true;
+  try {
+    const nextState = !mobilePushEnabled.value;
+    const uid = currentUser.value?.uid || 'DMIARybyNHVhzwAmrx2QQjdpSb13';
+    const result = await togglePushNotifications(nextState, { uid, role: 'rider' });
+    mobilePushEnabled.value = result.enabled;
+    pushPermission.value = result.permission || getNotificationPermission();
+
+    if (nextState && !result.enabled) {
+      if (pushPermission.value === 'denied') {
+        showMessage('error', 'Notifications are blocked by your browser. Please allow notifications in your browser site settings first.');
+      } else {
+        showMessage('error', result.reason || 'Notification permission was not granted.');
+      }
+    } else {
+      showMessage(
+        'success',
+        result.enabled
+          ? 'Mobile push notifications enabled! You will now receive real-time safety alerts.'
+          : 'Mobile push notifications turned off.'
+      );
+    }
+  } finally {
+    isTogglingPush.value = false;
+  }
+};
 
 const statusMessage = ref({
   type: '',
