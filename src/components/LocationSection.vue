@@ -127,10 +127,12 @@
       
       <div id="location-section-map" class="h-[450px] w-full"></div>
       
-      <div v-if="isMapReady" class="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-xl shadow-lg">
+      <div v-if="isMapReady" class="absolute top-4 right-4 bg-[#061B2B]/90 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-xl shadow-xl z-[450]">
         <div class="flex items-center gap-2">
-          <span class="w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
-          <span class="text-sm font-semibold text-gray-700">Your Position</span>
+          <span class="w-2.5 h-2.5 rounded-full" :class="isRiderMoving ? 'bg-[#00B85C] animate-ping' : 'bg-blue-400 animate-pulse'"></span>
+          <span class="text-xs font-bold text-white">
+            {{ isRiderMoving ? `🏍️ Riding Live (${Number(props.speed || 0).toFixed(1)} kph)` : (props.engineRunning ? '🏍️ Engine Running (Ready)' : '📍 Rider Position') }}
+          </span>
         </div>
       </div>
     </div>
@@ -163,6 +165,14 @@ const props = defineProps({
   crashDetected: {
     type: Boolean,
     default: false
+  },
+  speed: {
+    type: Number,
+    default: 0
+  },
+  engineRunning: {
+    type: Boolean,
+    default: false
   }
 });
 
@@ -184,7 +194,60 @@ async function reverseGeocode(lat, lng) {
 
 let mapInstance = null;
 let marker = null;
+let riderPathLine = null;
+const riderPathCoords = [];
 let crashMarkers = [];
+let markerGlideFrame = null;
+const riderFacingLeft = ref(false);
+const isMovingFromCoords = ref(false);
+let movingHoldTimer = null;
+
+const isRiderMoving = computed(() => {
+  return Number(props.speed || 0) >= 2.5 || isMovingFromCoords.value;
+});
+
+function animateMarkerGlide(targetLat, targetLng, durationMs = 750) {
+  if (!marker) return;
+  const startLatLng = marker.getLatLng();
+  if (!startLatLng) {
+    marker.setLatLng([targetLat, targetLng]);
+    return;
+  }
+  const distM = computeMetersBetween(startLatLng.lat, startLatLng.lng, targetLat, targetLng);
+  // Update facing direction if rider moved east/west
+  if (Math.abs(targetLng - startLatLng.lng) > 0.000015) {
+    riderFacingLeft.value = targetLng < startLatLng.lng;
+  }
+  if (distM >= 1.8 && distM < 5000) {
+    isMovingFromCoords.value = true;
+    if (movingHoldTimer) clearTimeout(movingHoldTimer);
+    movingHoldTimer = setTimeout(() => {
+      isMovingFromCoords.value = false;
+      if (marker && isMapReady.value) marker.setIcon(createLocationMarkerIcon());
+    }, 3500);
+  }
+  if (distM < 0.5 || distM > 2000) {
+    marker.setLatLng([targetLat, targetLng]);
+    return;
+  }
+  if (markerGlideFrame) cancelAnimationFrame(markerGlideFrame);
+  const startTime = performance.now();
+  const sLat = startLatLng.lat;
+  const sLng = startLatLng.lng;
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / durationMs);
+    const ease = t * (2 - t); // easeOutQuad
+    const curLat = sLat + (targetLat - sLat) * ease;
+    const curLng = sLng + (targetLng - sLng) * ease;
+    if (marker) marker.setLatLng([curLat, curLng]);
+    if (t < 1) {
+      markerGlideFrame = requestAnimationFrame(step);
+    } else {
+      markerGlideFrame = null;
+    }
+  };
+  markerGlideFrame = requestAnimationFrame(step);
+}
 const isMapReady = ref(false);
 const isGettingLocation = ref(false);
 const gpsSource = ref('module'); // 'module' or 'phone'
@@ -329,12 +392,17 @@ const updateLocationBySource = async () => {
   if (mapInstance && marker && newLocation.lat && newLocation.lng) {
     const prevLatLng = marker.getLatLng();
     const movedMeters = prevLatLng ? computeMetersBetween(prevLatLng.lat, prevLatLng.lng, newLocation.lat, newLocation.lng) : 999;
-    if (movedMeters > 15 || !currentAddress.value || currentAddress.value === 'Loading address...') {
-      mapInstance.setView([newLocation.lat, newLocation.lng], mapInstance.getZoom() || 15);
+    if (movedMeters > 8 || !currentAddress.value || currentAddress.value === 'Loading address...') {
+      mapInstance.panTo([newLocation.lat, newLocation.lng], { animate: true, duration: 0.75 });
     }
-    marker.setLatLng([newLocation.lat, newLocation.lng]);
+    animateMarkerGlide(newLocation.lat, newLocation.lng, 750);
+    if (movedMeters >= 1.5 || riderPathCoords.length === 0) {
+      riderPathCoords.push([newLocation.lat, newLocation.lng]);
+      if (riderPathCoords.length > 120) riderPathCoords.shift();
+      if (riderPathLine) riderPathLine.setLatLngs(riderPathCoords);
+    }
     
-    // ✅ Update marker icon based on GPS source
+    // ✅ Update marker icon with live riding animation state
     marker.setIcon(createLocationMarkerIcon());
     
     // ✅ Get address and update popup
@@ -427,53 +495,89 @@ const getUserLocation = (silent = true) => {
   );
 };
 
-// ✅ NEW: Dynamic marker icon based on GPS source and User Profile Picture
+// ✅ Dynamic Animated Motorcycle Rider Map Marker (reacts to live speed, movement & engine state)
 function createLocationMarkerIcon() {
   const userPhoto = authStore.photoURL || authStore.user?.photoURL || props.user?.photoURL;
   const isModule = (gpsSource.value === 'module');
-  const themeColor = isModule ? '#2563eb' : '#00B85C';
-  const badgeEmoji = isModule ? '🏍️' : '📱';
+  const moving = isRiderMoving.value;
+  const running = Boolean(props.engineRunning) || moving;
+  const spd = Number(props.speed || 0);
+  const themeColor = moving ? '#00B85C' : (isModule ? '#2563eb' : '#00B85C');
+  const flipTransform = riderFacingLeft.value ? 'scaleX(-1)' : 'scaleX(1)';
+  const wheelClass = moving ? 'map-bike-wheel-spin' : '';
+  const bodyClass = moving ? 'map-bike-riding-bob' : (running ? 'map-bike-idle-pulse' : '');
 
-  if (userPhoto) {
-    return L.divIcon({
-      html: `
-        <div style="position:relative; width:48px; height:48px; display:flex; align-items:center; justify-content:center;">
-          <!-- Ambient pulse ring -->
-          <div style="position:absolute; width:46px; height:46px; border-radius:50%; background:${themeColor}; opacity:0.35; animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
-          <!-- Pointed Pin Head -->
-          <div style="position:relative; width:40px; height:40px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:${themeColor}; border:2.5px solid #ffffff; box-shadow:0 4px 14px rgba(0,0,0,0.45); display:flex; align-items:center; justify-content:center; z-index:2;">
-            <!-- Circular photo rotated back upright -->
-            <div style="transform:rotate(45deg); width:30px; height:30px; border-radius:50%; overflow:hidden; background:#061B2B; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,0.4);">
-              <img src="${userPhoto}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Rider" />
-            </div>
-          </div>
-          <!-- Source mini badge -->
-          <div style="position:absolute; bottom:0px; right:0px; width:18px; height:18px; border-radius:50%; background:#061B2B; border:1.5px solid white; display:flex; align-items:center; justify-content:center; font-size:10px; z-index:3; box-shadow:0 2px 5px rgba(0,0,0,0.4);">
-            ${badgeEmoji}
-          </div>
-        </div>
-      `,
-      className: 'user-avatar-marker',
-      iconSize: [48, 48],
-      iconAnchor: [24, 46],
-      popupAnchor: [0, -46]
-    });
-  }
+  const avatarBadgeHtml = userPhoto
+    ? `<div style="position:absolute; top:-8px; left:50%; transform:translateX(-50%); width:22px; height:22px; border-radius:50%; overflow:hidden; border:2px solid #ffffff; background:#061B2B; box-shadow:0 2px 6px rgba(0,0,0,0.45); z-index:5;">
+         <img src="${userPhoto}" style="width:100%; height:100%; object-fit:cover; display:block;" alt="Rider" />
+       </div>`
+    : '';
 
-  // Fallback if no photo is uploaded
-  const iconHtml = isModule ? '🏍️' : '📱';
+  const speedPillHtml = moving && spd > 0
+    ? `<div style="position:absolute; bottom:-10px; left:50%; transform:translateX(-50%); background:#061B2B; color:#70E34A; border:1.5px solid #00B85C; border-radius:999px; padding:1px 6px; font-size:9px; font-weight:800; white-space:nowrap; z-index:6; box-shadow:0 2px 6px rgba(0,0,0,0.5);">
+         ${spd.toFixed(0)} kph
+       </div>`
+    : '';
+
+  const windHtml = moving
+    ? `<div class="map-bike-wind-1"></div><div class="map-bike-wind-2"></div>`
+    : '';
+
   return L.divIcon({
-    html: `<div style="background-color: ${themeColor}; width: 40px; height: 40px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 4px 12px rgba(0,0,0,0.3);"><span style="transform: rotate(45deg); font-size: 24px;">${iconHtml}</span></div>`,
-    className: 'location-marker',
-    iconSize: [40, 40],
-    iconAnchor: [20, 40],
-    popupAnchor: [0, -40]
+    html: `
+      <div style="position:relative; width:64px; height:64px; display:flex; align-items:center; justify-content:center;">
+        <!-- Ground Radar Aura -->
+        <div style="position:absolute; width:54px; height:54px; border-radius:50%; background:${themeColor}; opacity:${moving ? '0.42' : '0.24'}; animation:ping ${moving ? '1.1s' : '2.2s'} cubic-bezier(0,0,0.2,1) infinite;"></div>
+        <!-- Circular Rider Stage -->
+        <div class="${bodyClass}" style="position:relative; width:50px; height:50px; border-radius:50%; background:radial-gradient(circle at 30% 30%, #0F2E4E, #061B2B); border:2.5px solid ${moving ? '#70E34A' : '#ffffff'}; box-shadow:0 6px 16px rgba(0,0,0,0.5), 0 0 ${moving ? '14px rgba(0,184,92,0.7)' : '0px transparent'}; display:flex; align-items:center; justify-content:center; z-index:3;">
+          ${avatarBadgeHtml}
+          ${windHtml}
+          <!-- Animated SVG Motorcycle & Helmet Rider -->
+          <svg style="width:38px; height:32px; transform:${flipTransform}; overflow:visible;" viewBox="0 0 100 80" fill="none">
+            <!-- Exhaust Plume when moving -->
+            ${moving ? '<ellipse cx="10" cy="56" rx="8" ry="3" fill="#70E34A" opacity="0.8" class="map-bike-exhaust" />' : ''}
+            <!-- Rear Wheel -->
+            <g transform="translate(24, 58)">
+              <g class="${wheelClass}">
+                <circle cx="0" cy="0" r="11" stroke="#0F172A" stroke-width="4" fill="#061B2B"/>
+                <circle cx="0" cy="0" r="8" stroke="#70E34A" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <line x1="-8" y1="0" x2="8" y2="0" stroke="#38BDF8" stroke-width="1.5"/>
+                <line x1="0" y1="-8" x2="0" y2="8" stroke="#38BDF8" stroke-width="1.5"/>
+              </g>
+            </g>
+            <!-- Front Wheel -->
+            <g transform="translate(76, 58)">
+              <g class="${wheelClass}">
+                <circle cx="0" cy="0" r="11" stroke="#0F172A" stroke-width="4" fill="#061B2B"/>
+                <circle cx="0" cy="0" r="8" stroke="#70E34A" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <line x1="-8" y1="0" x2="8" y2="0" stroke="#38BDF8" stroke-width="1.5"/>
+                <line x1="0" y1="-8" x2="0" y2="8" stroke="#38BDF8" stroke-width="1.5"/>
+              </g>
+            </g>
+            <!-- Bike Chassis & Fairing -->
+            <path d="M22 48 L38 44 L54 34 L73 33 L84 40 L74 50 L54 54 L36 54 Z" fill="#00B85C" stroke="#ECFDF5" stroke-width="1.5" stroke-linejoin="round"/>
+            <line x1="76" y1="58" x2="67" y2="33" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+            <!-- Rider Torso & Arm -->
+            <path d="M36 44 C38 30, 46 22, 56 22 L62 32 L46 45 Z" fill="#38BDF8" stroke="#ffffff" stroke-width="1.2"/>
+            <line x1="55" y1="26" x2="68" y2="34" stroke="#38BDF8" stroke-width="4" stroke-linecap="round"/>
+            <!-- Smart Helmet -->
+            <circle cx="57" cy="16" r="7.5" fill="#70E34A" stroke="#ffffff" stroke-width="1.5"/>
+            <path d="M58 13 L64 16 L62 19 L57 18 Z" fill="#061B2B"/>
+          </svg>
+          ${speedPillHtml}
+        </div>
+      </div>
+    `,
+    className: 'animated-motorcycle-rider-marker',
+    iconSize: [64, 64],
+    iconAnchor: [32, 32],
+    popupAnchor: [0, -30]
   });
 }
 
-// Watch for profile photo updates to refresh marker icon dynamically
+// Watch for profile photo, speed, or engine state updates to refresh animated rider marker dynamically
 watch(
-  () => authStore.photoURL || authStore.user?.photoURL || props.user?.photoURL,
+  () => [authStore.photoURL || authStore.user?.photoURL || props.user?.photoURL, isRiderMoving.value, props.engineRunning, Math.round(Number(props.speed || 0)), riderFacingLeft.value],
   () => {
     if (marker && isMapReady.value) {
       marker.setIcon(createLocationMarkerIcon());
@@ -623,7 +727,15 @@ const initMap = async () => {
         maxZoom: 19
       }).addTo(mapInstance);
 
-      // ✅ Add marker with dynamic icon
+      // ✅ Live glowing route trail behind the moving motorcycle
+      riderPathLine = L.polyline([[lat, lng]], {
+        color: '#00B85C',
+        weight: 4,
+        opacity: 0.8,
+        dashArray: '8, 6'
+      }).addTo(mapInstance);
+
+      // ✅ Add marker with dynamic animated motorcycle rider icon
       marker = L.marker([lat, lng], { 
         icon: createLocationMarkerIcon() 
       }).addTo(mapInstance);
@@ -780,5 +892,43 @@ onBeforeUnmount(() => {
 
 :deep(.leaflet-popup-tip) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+}
+
+/* ── Live Map Motorcycle Rider Animations ────────────────────────────── */
+@keyframes mapWheelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+:deep(.map-bike-wheel-spin) {
+  animation: mapWheelSpin 0.45s linear infinite;
+}
+
+@keyframes mapRiderBob {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-2deg); }
+}
+
+:deep(.map-bike-riding-bob) {
+  animation: mapRiderBob 0.55s ease-in-out infinite;
+}
+
+@keyframes mapIdlePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+:deep(.map-bike-idle-pulse) {
+  animation: mapIdlePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes mapExhaustPulse {
+  0%, 100% { opacity: 0.35; transform: scaleX(0.8); }
+  50% { opacity: 0.95; transform: scaleX(1.35); }
+}
+
+:deep(.map-bike-exhaust) {
+  transform-origin: right center;
+  animation: mapExhaustPulse 0.25s ease-in-out infinite;
 }
 </style>

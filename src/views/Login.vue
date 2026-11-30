@@ -103,27 +103,148 @@
           <!-- Middle Section: Motorcycle Rider Visual + 6 Feature Cards -->
           <div class="flex flex-col sm:flex-row items-center gap-5 lg:gap-6 pt-1 pb-2">
             
-            <!-- Motorcycle Visual with Cyber HUD Rings -->
-            <div class="relative flex-shrink-0 w-44 sm:w-48 lg:w-52 aspect-[4/5] flex items-center justify-center">
-              <!-- Concentric Animated HUD Tracking Reticle -->
-              <div class="absolute inset-1 rounded-full border border-emerald-400/30 animate-[spin_25s_linear_infinite] pointer-events-none"></div>
-              <div class="absolute -inset-1 rounded-full border border-dashed border-[#70E34A]/25 pointer-events-none"></div>
-              <div class="absolute inset-6 rounded-full border border-cyan-400/20 pointer-events-none"></div>
+            <!-- Animated Motorcycle Rider Visual with Live Telemetry HUD & Moving Highway -->
+            <div class="relative flex-shrink-0 w-52 sm:w-56 lg:w-60 aspect-[4/4.6] flex flex-col items-center justify-center overflow-hidden rounded-3xl bg-gradient-to-b from-[#09223A]/85 via-[#071A2E]/95 to-[#04111F] border border-[#00B85C]/35 shadow-[0_0_30px_rgba(0,184,92,0.2)] p-3 group">
               
-              <!-- Rider Image -->
-              <img 
-                src="/images/rider.png" 
-                alt="VigiLERT Smart Rider" 
-                class="relative z-10 w-full h-full object-contain rounded-2xl drop-shadow-[0_12px_24px_rgba(0,0,0,0.6)] filter contrast-105"
-                @error="riderFallback = true"
-                v-if="!riderFallback"
-              />
-              <!-- Fallback Icon if image fails -->
-              <div v-else class="relative z-10 w-36 h-36 rounded-full bg-[#0B2540] border border-[#00B85C]/40 flex flex-col items-center justify-center p-4 text-center">
-                <svg class="w-12 h-12 text-[#00B85C] mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              <!-- Live Telemetry Status Pill (Top) -->
+              <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between px-2.5 py-1 rounded-full bg-[#061B2B]/90 border border-[#00B85C]/30 backdrop-blur-md">
+                <span class="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#70E34A] tracking-wide uppercase">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#00B85C] animate-ping"></span>
+                  Live Ride Sim
+                </span>
+                <span class="text-[10px] font-mono font-bold text-cyan-300">64 km/h</span>
+              </div>
+
+              <!-- Concentric Animated HUD Tracking Reticle -->
+              <div class="absolute inset-4 rounded-full border border-emerald-400/20 animate-[spin_22s_linear_infinite] pointer-events-none"></div>
+              <div class="absolute inset-7 rounded-full border border-dashed border-[#70E34A]/20 animate-[spin_15s_linear_infinite_reverse] pointer-events-none"></div>
+
+              <!-- High-Speed Wind Streamlines (Animated) -->
+              <div class="absolute inset-0 pointer-events-none overflow-hidden z-0">
+                <div class="wind-streak" style="top: 28%; width: 55px; animation-delay: 0s;"></div>
+                <div class="wind-streak" style="top: 44%; width: 75px; animation-delay: 0.35s;"></div>
+                <div class="wind-streak" style="top: 62%; width: 45px; animation-delay: 0.7s;"></div>
+                <div class="wind-streak" style="top: 74%; width: 65px; animation-delay: 1.05s;"></div>
+              </div>
+
+              <!-- Animated Motorcycle & Smart Helmet Rider SVG Scene -->
+              <div class="relative z-10 w-full flex-1 flex items-center justify-center mt-4">
+                <svg class="w-48 h-40 rider-cruise-anim drop-shadow-[0_10px_18px_rgba(0,184,92,0.3)]" viewBox="0 0 260 195" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="bikeBodyGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#70E34A"/>
+                      <stop offset="55%" stop-color="#00B85C"/>
+                      <stop offset="100%" stop-color="#056839"/>
+                    </linearGradient>
+                    <linearGradient id="headlightBeamGrad" x1="0" y1="0.5" x2="1" y2="0.5">
+                      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.75"/>
+                      <stop offset="50%" stop-color="#34D399" stop-opacity="0.25"/>
+                      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+                    </linearGradient>
+                    <linearGradient id="riderSuitGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#1E3A5F"/>
+                      <stop offset="100%" stop-color="#0B1D33"/>
+                    </linearGradient>
+                  </defs>
+
+                  <!-- Forward LED Headlight Cone Beam -->
+                  <polygon points="203,95 258,76 258,122" fill="url(#headlightBeamGrad)" class="headlight-pulse" />
+
+                  <!-- Exhaust Neon Boost Plume (Rear Left) -->
+                  <ellipse cx="26" cy="132" rx="14" ry="4.5" fill="#00B85C" fill-opacity="0.45" class="exhaust-flame-1" />
+                  <ellipse cx="16" cy="132" rx="8" ry="2.8" fill="#70E34A" fill-opacity="0.65" class="exhaust-flame-2" />
+
+                  <!-- REAR WHEEL (Spinning Rims & Spokes) -->
+                  <g transform="translate(64, 140)">
+                    <g class="wheel-spin">
+                      <!-- Tire -->
+                      <circle cx="0" cy="0" r="27" stroke="#0F172A" stroke-width="9" fill="none"/>
+                      <circle cx="0" cy="0" r="27" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" fill="none"/>
+                      <!-- Neon Rim -->
+                      <circle cx="0" cy="0" r="20" stroke="#00B85C" stroke-width="2.5" fill="none"/>
+                      <!-- Dual Spokes -->
+                      <line x1="-19" y1="0" x2="19" y2="0" stroke="#70E34A" stroke-width="2.2"/>
+                      <line x1="0" y1="-19" x2="0" y2="19" stroke="#70E34A" stroke-width="2.2"/>
+                      <line x1="-13.5" y1="-13.5" x2="13.5" y2="13.5" stroke="#38BDF8" stroke-width="1.8"/>
+                      <line x1="13.5" y1="-13.5" x2="-13.5" y2="13.5" stroke="#38BDF8" stroke-width="1.8"/>
+                      <circle cx="0" cy="0" r="6" fill="#061B2B" stroke="#70E34A" stroke-width="2.5"/>
+                    </g>
+                  </g>
+
+                  <!-- FRONT WHEEL (Spinning Rims & Spokes) -->
+                  <g transform="translate(186, 140)">
+                    <g class="wheel-spin">
+                      <!-- Tire -->
+                      <circle cx="0" cy="0" r="27" stroke="#0F172A" stroke-width="9" fill="none"/>
+                      <circle cx="0" cy="0" r="27" stroke="#334155" stroke-width="2" stroke-dasharray="7 5" fill="none"/>
+                      <!-- Neon Rim -->
+                      <circle cx="0" cy="0" r="20" stroke="#00B85C" stroke-width="2.5" fill="none"/>
+                      <!-- Dual Spokes -->
+                      <line x1="-19" y1="0" x2="19" y2="0" stroke="#70E34A" stroke-width="2.2"/>
+                      <line x1="0" y1="-19" x2="0" y2="19" stroke="#70E34A" stroke-width="2.2"/>
+                      <line x1="-13.5" y1="-13.5" x2="13.5" y2="13.5" stroke="#38BDF8" stroke-width="1.8"/>
+                      <line x1="13.5" y1="-13.5" x2="-13.5" y2="13.5" stroke="#38BDF8" stroke-width="1.8"/>
+                      <circle cx="0" cy="0" r="6" fill="#061B2B" stroke="#70E34A" stroke-width="2.5"/>
+                    </g>
+                  </g>
+
+                  <!-- CHASSIS, SWINGARM & FRONT FORK -->
+                  <!-- Swingarm & Exhaust Pipe -->
+                  <path d="M64 140 L108 126 L98 140 Z" fill="#334155" stroke="#64748B" stroke-width="1.5"/>
+                  <path d="M36 129 L98 136 L104 142 L34 136 Z" fill="#1E293B" stroke="#475569" stroke-width="1.5"/>
+                  <!-- Front Inverted Fork -->
+                  <line x1="186" y1="140" x2="162" y2="82" stroke="#94A3B8" stroke-width="5.5" stroke-linecap="round"/>
+                  <line x1="186" y1="140" x2="168" y2="88" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+
+                  <!-- Sport Motorcycle Fairing & Tank -->
+                  <path d="M55 110 L92 104 L126 86 L172 82 L204 95 L186 116 L152 122 L126 136 L94 134 Z" fill="url(#bikeBodyGrad)" stroke="#A7F3D0" stroke-width="1.5" stroke-linejoin="round"/>
+                  <!-- Cyber Accent Stripe on Fairing -->
+                  <path d="M108 104 L158 92 L185 98 L146 114 Z" fill="#061B2B" stroke="#70E34A" stroke-width="1.2"/>
+                  <!-- Tail Light LED (Rear) -->
+                  <path d="M52 109 L60 106 L58 113 Z" fill="#EF4444" filter="drop-shadow(0 0 6px #EF4444)"/>
+                  <!-- Headlight LED (Front) -->
+                  <path d="M196 92 L205 95 L197 101 Z" fill="#ECFDF5" filter="drop-shadow(0 0 8px #34D399)"/>
+                  <!-- Windshield -->
+                  <path d="M162 82 L182 68 L196 86 Z" fill="#38BDF8" fill-opacity="0.35" stroke="#7DD3FC" stroke-width="1.5"/>
+
+                  <!-- RIDER BODY (Leaning Forward in Sport Riding Posture) -->
+                  <!-- Rider Leg & Boot -->
+                  <path d="M98 98 L118 116 L104 134" stroke="#0F172A" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M98 98 L118 116 L104 134" stroke="#1E3A5F" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M102 134 L115 136" stroke="#00B85C" stroke-width="5" stroke-linecap="round"/>
+                  <!-- Rider Torso / Jacket -->
+                  <path d="M94 98 C96 75, 114 58, 132 58 L142 74 L114 102 Z" fill="url(#riderSuitGrad)" stroke="#00B85C" stroke-width="1.8"/>
+                  <!-- Jacket Reflective Safety Stripe -->
+                  <path d="M106 84 L128 66" stroke="#70E34A" stroke-width="3" stroke-linecap="round"/>
+                  <!-- Rider Arm & Glove Gripping Handlebar -->
+                  <path d="M128 65 L146 80 L164 82" stroke="#1E3A5F" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="164" cy="82" r="4.5" fill="#00B85C"/>
+
+                  <!-- SMART HELMET WITH VIGILERT IOT TELEMETRY RINGS -->
+                  <g transform="translate(136, 44)">
+                    <!-- Wireless IoT Signal Waves Pulsing from Smart Helmet -->
+                    <path d="M-8 -18 A 18 18 0 0 1 16 -14" stroke="#70E34A" stroke-width="2" stroke-linecap="round" fill="none" class="helmet-wave-1"/>
+                    <path d="M-13 -24 A 26 26 0 0 1 22 -19" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" fill="none" class="helmet-wave-2"/>
+                    <!-- Aerodynamic Helmet Shell -->
+                    <path d="M-14 6 C-16 -8, -4 -16, 10 -14 C20 -12, 24 -2, 22 8 L4 12 Z" fill="#00B85C" stroke="#ECFDF5" stroke-width="1.6"/>
+                    <!-- Glowing Cyan HUD Visor -->
+                    <path d="M8 -6 L22 0 L19 7 L6 4 Z" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1"/>
+                  </g>
                 </svg>
-                <span class="text-xs text-white/80 font-semibold">Active Protection</span>
+              </div>
+
+              <!-- Animated Moving Road & Dashed Lane Markings (Bottom) -->
+              <div class="relative z-10 w-full h-7 bg-[#051321] border-t border-[#00B85C]/40 rounded-b-2xl overflow-hidden flex items-center">
+                <div class="road-lane-stripes"></div>
+              </div>
+
+              <!-- Bottom Caption Badge -->
+              <div class="relative z-20 mt-1.5 flex items-center justify-between w-full px-1 text-[10px] text-slate-300 font-semibold">
+                <span class="flex items-center gap-1 text-[#70E34A]">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#00B85C]"></span>
+                  Helmet Paired
+                </span>
+                <span class="text-white/75">GPS Active</span>
               </div>
             </div>
 
@@ -632,5 +753,97 @@ const handleForgotPassword = async () => {
 
 .animate-shake {
   animation: shake 0.4s ease-in-out;
+}
+
+/* ── Animated Motorcycle Rider Scene Keyframes ────────────────────────── */
+@keyframes wheelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.wheel-spin {
+  animation: wheelSpin 0.55s linear infinite;
+}
+
+@keyframes riderCruise {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-3.5px) rotate(-0.8deg); }
+}
+
+.rider-cruise-anim {
+  animation: riderCruise 1.1s ease-in-out infinite;
+}
+
+@keyframes roadMove {
+  from { background-position: 0 0; }
+  to { background-position: -64px 0; }
+}
+
+.road-lane-stripes {
+  width: 200%;
+  height: 3px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #70E34A 0px,
+    #70E34A 22px,
+    transparent 22px,
+    transparent 42px
+  );
+  background-size: 64px 3px;
+  animation: roadMove 0.45s linear infinite;
+  box-shadow: 0 0 8px rgba(112, 227, 74, 0.7);
+}
+
+@keyframes windStreakMove {
+  0% { transform: translateX(240px); opacity: 0; }
+  20% { opacity: 0.65; }
+  80% { opacity: 0.65; }
+  100% { transform: translateX(-90px); opacity: 0; }
+}
+
+.wind-streak {
+  position: absolute;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.75), rgba(112, 227, 74, 0.9));
+  animation: windStreakMove 1.2s linear infinite;
+}
+
+@keyframes exhaustPulse {
+  0%, 100% { transform: scaleX(0.85); opacity: 0.4; }
+  50% { transform: scaleX(1.25); opacity: 0.85; }
+}
+
+.exhaust-flame-1 {
+  transform-origin: right center;
+  animation: exhaustPulse 0.28s ease-in-out infinite;
+}
+
+.exhaust-flame-2 {
+  transform-origin: right center;
+  animation: exhaustPulse 0.22s ease-in-out infinite reverse;
+}
+
+@keyframes helmetWavePulse {
+  0% { opacity: 0.15; transform: scale(0.92); }
+  50% { opacity: 0.95; transform: scale(1.06); }
+  100% { opacity: 0.15; transform: scale(0.92); }
+}
+
+.helmet-wave-1 {
+  animation: helmetWavePulse 1.4s ease-in-out infinite;
+}
+
+.helmet-wave-2 {
+  animation: helmetWavePulse 1.4s ease-in-out 0.35s infinite;
+}
+
+@keyframes headlightPulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 0.95; }
+}
+
+.headlight-pulse {
+  animation: headlightPulse 1.8s ease-in-out infinite;
 }
 </style>
