@@ -218,8 +218,9 @@
                 <span>Open in Maps</span>
               </a>
 
-              <!-- Delete Button -->
+              <!-- Delete Button (hidden in readOnly guardian mode) -->
               <button
+                v-if="!props.readOnly"
                 @click="deleteTrip(trip.id)"
                 class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/25 rounded-xl text-xs font-bold transition-all"
               >
@@ -330,6 +331,11 @@ import { ref as dbRef, onValue, remove } from 'firebase/database';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
+const props = defineProps({
+  userId: { type: String, default: '' },
+  readOnly: { type: Boolean, default: false }
+});
+
 const authStore = useAuthStore();
 const allTrips = ref([]);
 let tripsUnsubscribe = null;
@@ -382,9 +388,9 @@ const activeFilterLabel = computed(() => {
   }
 });
 
-// Resolve user UID with robust fallbacks
+// Resolve user UID with robust fallbacks (prefers props.userId when embedded in Emergency Contact Dashboard)
 const currentUid = computed(() => {
-  return authStore.user?.uid || localStorage.getItem('vigilert_user_uid') || 'DMIARybyNHVhzwAmrx2QQjdpSb13';
+  return props.userId || authStore.user?.uid || localStorage.getItem('vigilert_user_uid') || 'DMIARybyNHVhzwAmrx2QQjdpSb13';
 });
 
 // Filtered trips computation

@@ -1,273 +1,268 @@
 <template>
-  <div class="min-h-screen flex flex-col bg-gradient-to-br from-[#0a0f1e] via-[#0f1729] to-[#0a0f1e] pb-20">
+  <div class="min-h-screen flex flex-col bg-[#061B2B] text-white pb-20">
 
-    <!-- ===== HEADER ===== -->
-    <div class="relative overflow-hidden bg-gradient-to-r from-[#0a0f1e] via-[#1a2a5e] to-[#0a0f1e] py-8 px-4 md:px-8 shadow-2xl border-b border-white/5">
-      <div class="absolute inset-0 overflow-hidden">
-        <div class="absolute -top-24 -left-24 w-96 h-96 bg-red-900/15 rounded-full blur-3xl animate-pulse"></div>
-        <div class="absolute -bottom-24 -right-24 w-96 h-96 bg-[#3D52A0]/15 rounded-full blur-3xl animate-pulse" style="animation-delay:1s"></div>
-      </div>
-      <div class="absolute inset-0 opacity-3"
-        style="background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px); background-size: 40px 40px;"></div>
-      <div class="relative max-w-7xl mx-auto">
-        <div class="flex flex-col md:flex-row items-center justify-between gap-6">
-
-          <!-- Left: Identity -->
-          <div class="flex items-center gap-5">
-            <div class="relative">
-              <div class="absolute inset-0 bg-gradient-to-r from-red-400 to-orange-400 rounded-full blur-lg opacity-70"></div>
-              <div class="relative bg-gradient-to-br from-white/20 to-white/10 backdrop-blur-sm p-4 rounded-full border-4 border-white shadow-2xl">
-                <span class="material-icons text-5xl text-white">shield</span>
-                <div class="absolute -bottom-1 -right-1 flex items-center gap-1 bg-orange-500 px-2 py-1 rounded-full border-2 border-white shadow-lg">
-                  <div class="w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                  <span class="text-xs font-bold text-white">Monitoring</span>
-                </div>
-              </div>
+    <!-- ============================================================== -->
+    <!-- TOP GUARDIAN NAVIGATION BAR                                    -->
+    <!-- ============================================================== -->
+    <header class="sticky top-0 z-40 bg-[#061B2B]/90 backdrop-blur-xl border-b border-white/10 px-4 sm:px-6 lg:px-8 py-3">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+        <!-- Brand Logo & Badge -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-[#0B2540] border border-[#00B85C]/40 flex items-center justify-center shadow-[0_0_15px_rgba(0,184,92,0.25)]">
+            <img src="/vigilert-logo.png" alt="VigiLERT" class="w-8 h-8 object-contain" @error="$event.target.style.display='none'" />
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-lg font-extrabold tracking-tight text-white">Vigi<span class="text-[#00B85C]">LERT</span></span>
+              <span class="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-full bg-red-500/20 text-red-300 border border-red-400/40">
+                Guardian Portal
+              </span>
             </div>
-            <div>
-              <div class="flex items-center gap-2 mb-1">
-                <span class="material-icons text-red-300 text-sm animate-pulse">emergency</span>
-                <p class="text-xs text-white/80 font-semibold uppercase tracking-widest">Emergency Contact</p>
+            <p class="text-[11px] text-slate-400 hidden sm:block">Emergency Contact Live Monitoring & Trip Telemetry</p>
+          </div>
+        </div>
+
+        <!-- Mobile Push Toggle & Logout -->
+        <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2 bg-[#0B2540]/90 border border-white/15 px-3 py-1.5 rounded-xl">
+            <span class="material-icons text-sm" :class="mobilePushEnabled ? 'text-[#00B85C]' : 'text-white/40'">
+              {{ mobilePushEnabled ? 'notifications_active' : 'notifications_off' }}
+            </span>
+            <span class="text-xs font-semibold text-white hidden sm:inline">Push Alerts</span>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="mobilePushEnabled"
+              @click="handleToggleMobilePush"
+              :class="[
+                'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
+                mobilePushEnabled ? 'bg-[#00B85C]' : 'bg-white/20'
+              ]"
+              title="Turn Mobile Push Notifications On or Off"
+            >
+              <span
+                :class="[
+                  'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                  mobilePushEnabled ? 'translate-x-4' : 'translate-x-0'
+                ]"
+              />
+            </button>
+          </div>
+
+          <button @click="logout" class="bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-red-300 hover:text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5">
+            <span class="material-icons text-sm">logout</span>
+            <span>Logout</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Container (Matches Rider Dashboard Layout) -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6">
+
+      <!-- ============================================================== -->
+      <!-- PANORAMIC HERO WELCOME BANNER (Matches Rider Dashboard)        -->
+      <!-- ============================================================== -->
+      <div class="relative overflow-hidden rounded-3xl shadow-2xl mb-6 border border-[#00B85C]/20 bg-[#0B2540] group">
+        <div class="absolute inset-0 z-0">
+          <img
+            src="/images/dashboard-banner.png"
+            alt="VigiLERT Guardian Banner"
+            class="w-full h-full object-cover object-left md:object-center opacity-85 group-hover:scale-[1.01] transition-transform duration-700"
+          />
+          <div class="absolute inset-0 bg-gradient-to-r from-[#061B2B]/95 via-[#0B2540]/75 to-[#061B2B]/90"></div>
+        </div>
+
+        <div class="absolute inset-0 opacity-[0.05] pointer-events-none"
+          style="background-image: linear-gradient(rgba(112,227,74,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(112,227,74,0.3) 1px, transparent 1px); background-size: 32px 32px;">
+        </div>
+
+        <div class="relative z-10 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div class="max-w-xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00B85C]/15 border border-[#00B85C]/30 text-[#00B85C] text-xs font-bold mb-3 shadow-sm">
+              <span class="w-2 h-2 rounded-full bg-[#00B85C] animate-pulse"></span>
+              <span>EMERGENCY CONTACT SAFETY MONITOR ACTIVE</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl md:text-4xl font-black text-white tracking-tight drop-shadow-md">
+              Welcome, <span class="text-[#70E34A]">{{ guardianName }}</span>!
+            </h1>
+            <p class="text-white/90 text-sm sm:text-base font-medium italic mt-1 drop-shadow">
+              Monitoring Rider: <strong class="text-white not-italic font-extrabold">{{ riderName }}</strong> • Ride Smart. Stay Safe.
+            </p>
+            <div class="flex flex-wrap items-center gap-3 text-slate-300 text-xs mt-3">
+              <div class="flex items-center gap-1.5">
+                <span class="material-icons text-xs text-[#00B85C]">two_wheeler</span>
+                <span>Rider: {{ riderName }}</span>
               </div>
-              <h1 class="text-2xl md:text-3xl font-bold text-white drop-shadow-lg">
-                Safety Monitor,
-                <span class="bg-gradient-to-r from-red-300 to-orange-300 bg-clip-text text-transparent">{{ guardianName }}</span>
-              </h1>
-              <div class="flex flex-wrap items-center gap-3 text-white/70 text-sm mt-1">
-                <span class="material-icons text-sm">two_wheeler</span>
-                <span>Rider: <strong class="text-white">{{ riderName }}</strong></span>
-                <span class="material-icons text-sm ml-1">schedule</span>
+              <span>•</span>
+              <div class="flex items-center gap-1.5">
+                <span class="material-icons text-xs text-[#00B85C]">schedule</span>
                 <span>{{ currentTime }}</span>
               </div>
             </div>
           </div>
 
-          <!-- Right: SOS + Quick Stats -->
-          <div class="flex flex-col gap-3 items-end">
-            <!-- SOS Button -->
-            <button @click="triggerSOS"
-              class="relative overflow-hidden bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white rounded-2xl px-6 py-4 shadow-2xl transition-all duration-300 hover:scale-105 active:scale-95 border-2 border-red-300/50">
-              <div class="absolute inset-0 bg-white/10 animate-pulse rounded-2xl"></div>
-              <div class="relative flex items-center gap-3">
-                <span class="material-icons text-3xl animate-pulse">emergency</span>
-                <div class="text-left">
-                  <p class="font-bold text-lg leading-tight">Emergency SOS</p>
-                  <p class="text-red-200 text-xs">Tap to alert rider</p>
-                </div>
-              </div>
-            </button>
-
-            <!-- Quick Stats Row -->
-            <div class="flex gap-3">
-              <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-3 text-center min-w-[80px]">
-                <span :class="['material-icons text-2xl', engineRunning ? 'text-green-300' : 'text-gray-400']">power_settings_new</span>
-                <p class="text-xs font-bold text-white mt-1">{{ engineRunning ? 'ON' : 'OFF' }}</p>
-                <p class="text-xs text-white/60">Engine</p>
-              </div>
-              <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-3 text-center min-w-[80px]">
-                <span class="material-icons text-2xl text-blue-300">speed</span>
-                <p class="text-xs font-bold text-white mt-1">{{ currentSpeed.toFixed(0) }}</p>
-                <p class="text-xs text-white/60">km/h</p>
-              </div>
-              <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-3 text-center min-w-[80px]">
-                <span :class="['material-icons text-2xl', alcoholStatus === 'Safe' ? 'text-green-300' : 'text-red-300 animate-pulse']">local_bar</span>
-                <p class="text-xs font-bold text-white mt-1">{{ alcoholStatus }}</p>
-                <p class="text-xs text-white/60">Alcohol</p>
-              </div>
-              <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-3 text-center min-w-[80px]">
-                <span :class="['material-icons text-2xl', alerts.length > 0 ? 'text-yellow-300 animate-pulse' : 'text-white/50']">notifications_active</span>
-                <p class="text-xs font-bold text-white mt-1">{{ alerts.length }}</p>
-                <p class="text-xs text-white/60">Alerts</p>
-              </div>
+          <!-- Rider Profile & Live Status Pill -->
+          <div class="flex items-center gap-4 bg-[#061B2B]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 shadow-xl">
+            <div class="relative w-12 h-12 rounded-2xl overflow-hidden bg-[#0B2540] border-2 border-[#00B85C] flex items-center justify-center flex-shrink-0">
+              <img v-if="riderPhoto" :src="riderPhoto" alt="Rider" class="w-full h-full object-cover" />
+              <span v-else class="material-icons text-2xl text-[#00B85C]">sports_motorsports</span>
             </div>
-
-            <!-- Logout & Mobile Push Notification Toggle Switch -->
-            <div class="flex flex-wrap items-center justify-end gap-3">
-              <div class="flex items-center gap-2.5 bg-white/10 backdrop-blur-md border border-white/20 px-3.5 py-2 rounded-xl">
-                <span class="material-icons text-sm" :class="mobilePushEnabled ? 'text-emerald-400' : 'text-white/50'">
-                  {{ mobilePushEnabled ? 'notifications_active' : 'notifications_off' }}
-                </span>
-                <span class="text-xs font-semibold text-white">Mobile Push</span>
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="mobilePushEnabled"
-                  @click="handleToggleMobilePush"
-                  :class="[
-                    'relative inline-flex h-5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                    mobilePushEnabled ? 'bg-emerald-500' : 'bg-white/20'
-                  ]"
-                  title="Turn Mobile Push Notifications On or Off"
-                >
-                  <span
-                    :class="[
-                      'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                      mobilePushEnabled ? 'translate-x-5' : 'translate-x-0'
-                    ]"
-                  />
-                </button>
+            <div class="text-left">
+              <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Protected Rider</p>
+              <p class="text-lg font-black text-white leading-tight">{{ riderName }}</p>
+              <div class="flex items-center gap-1.5 mt-1 text-[11px] font-bold" :class="helmetPaired && motorcyclePaired ? 'text-[#00B85C]' : 'text-amber-400'">
+                <span class="w-2 h-2 rounded-full" :class="helmetPaired && motorcyclePaired ? 'bg-[#00B85C] animate-ping' : 'bg-amber-400'"></span>
+                <span>{{ helmetPaired && motorcyclePaired ? 'Both Modules Online' : 'Standby / Offline' }}</span>
               </div>
-              <button @click="logout" class="bg-white/10 hover:bg-white/20 border border-white/30 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2">
-                <span class="material-icons text-sm">logout</span>Logout
-              </button>
             </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- ===== CRASH ALERT BANNER ===== -->
-    <div v-if="crashDisplayStatus !== 'Stable'"
-      class="mx-4 md:mx-8 mt-4 relative overflow-hidden bg-gradient-to-r from-red-600 via-red-500 to-red-600 rounded-2xl shadow-2xl border-4 border-red-300 animate-pulse">
-      <div class="relative p-5 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-4 flex-1">
-          <div class="bg-white/20 p-3 rounded-full animate-bounce flex-shrink-0">
-            <span class="material-icons text-4xl text-white">warning</span>
+      <!-- ============================================================== -->
+      <!-- 4 TOP KPI STAT CARDS (Identical Design to Rider Dashboard)     -->
+      <!-- ============================================================== -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <!-- KPI 1: Recorded Rides -->
+        <div @click="activeTab = 'Trip History'" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-[#00B85C]/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+          <div class="flex items-center gap-3.5 mb-2">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00B85C]/20 border border-[#00B85C]/40 flex items-center justify-center text-[#00B85C] flex-shrink-0 group-hover:scale-110 transition-transform">
+              <span class="material-icons text-xl sm:text-2xl">two_wheeler</span>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Rider Trips</p>
+              <p class="text-xl sm:text-2xl font-black text-white leading-tight">
+                {{ recentTrips.length }}
+              </p>
+            </div>
           </div>
-          <div class="flex-1">
-            <h3 class="text-xl font-bold text-white flex items-center gap-2">
-              <span class="material-icons text-white text-2xl">warning</span> CRASH DETECTED
-            </h3>
-            <p class="text-white/90 text-sm mt-1">{{ crashDisplayMessage }} • Check on rider immediately!</p>
-            <a v-if="location.lat && location.lng"
-              :href="`https://www.google.com/maps?q=${location.lat},${location.lng}`" target="_blank"
-              class="inline-flex items-center gap-1 mt-2 bg-white/20 hover:bg-white/30 text-white text-xs px-3 py-1 rounded-lg transition-all border border-white/20">
-              <span class="material-icons text-sm">map</span> View Location
-            </a>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-[#00B85C] mt-2 pt-2 border-t border-white/5">
+            <span class="w-2 h-2 rounded-full" :class="engineRunning ? 'bg-[#00B85C] animate-pulse' : 'bg-slate-500'"></span>
+            <span>{{ engineRunning ? ('Running • ' + currentSpeedText) : 'Engine Idle' }}</span>
           </div>
         </div>
-        <button @click="dismissCrashAlert"
-          class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-sm font-bold transition-all flex-shrink-0 border border-white/30 hover:scale-105 active:scale-95">
-          Dismiss
-        </button>
+
+        <!-- KPI 2: Active Alerts -->
+        <div @click="activeTab = 'Recent Alerts'" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-red-500/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+          <div class="flex items-center gap-3.5 mb-2">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 flex-shrink-0 group-hover:scale-110 transition-transform">
+              <span class="material-icons text-xl sm:text-2xl" :class="alerts.length ? 'animate-pulse' : ''">warning</span>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Active Alerts</p>
+              <p class="text-xl sm:text-2xl font-black text-white leading-tight">
+                {{ alerts.length }}
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs font-semibold mt-2 pt-2 border-t border-white/5" :class="alerts.length ? 'text-red-400' : 'text-emerald-400'">
+            <span class="material-icons text-xs">{{ alerts.length ? 'notifications_active' : 'check_circle' }}</span>
+            <span>{{ alerts.length ? (alerts.length + ' requiring attention') : 'All Clear • Safe' }}</span>
+          </div>
+        </div>
+
+        <!-- KPI 3: Safety Status -->
+        <div class="relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-blue-400/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+          <div class="flex items-center gap-3.5 mb-2">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-400 flex-shrink-0 group-hover:scale-110 transition-transform">
+              <span class="material-icons text-xl sm:text-2xl">verified_user</span>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Safety Status</p>
+              <p class="text-xl sm:text-2xl font-black text-white leading-tight">
+                {{ crashDisplayStatus === 'Stable' && alcoholStatus === 'Safe' ? '100%' : 'ALERT' }}
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-blue-300 mt-2 pt-2 border-t border-white/5">
+            <span class="material-icons text-xs">shield</span>
+            <span>{{ alcoholStatus === 'Safe' && crashDisplayStatus === 'Stable' ? 'Rider Protected' : 'Safety Intervention' }}</span>
+          </div>
+        </div>
+
+        <!-- KPI 4: Tracked Devices -->
+        <div class="relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-purple-400/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+          <div class="flex items-center gap-3.5 mb-2">
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-purple-500/20 border border-purple-400/40 flex items-center justify-center text-purple-400 flex-shrink-0 group-hover:scale-110 transition-transform">
+              <span class="material-icons text-xl sm:text-2xl">devices</span>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Tracked Devices</p>
+              <p class="text-xl sm:text-2xl font-black text-white leading-tight">
+                {{ (helmetPaired ? 1 : 0) + (motorcyclePaired ? 1 : 0) }} / 2
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-purple-300 mt-2 pt-2 border-t border-white/5">
+            <span class="w-2 h-2 rounded-full" :class="helmetPaired && motorcyclePaired ? 'bg-emerald-400 animate-pulse' : (helmetPaired || motorcyclePaired ? 'bg-amber-400' : 'bg-slate-500')"></span>
+            <span>{{ helmetPaired && motorcyclePaired ? 'Helmet & Bike Online' : (helmetPaired ? 'Helmet Online • Bike Offline' : (motorcyclePaired ? 'Bike Online • Helmet Offline' : 'Devices Offline')) }}</span>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <!-- ===== ANTI-THEFT ALERT BANNER ===== -->
-    <div v-if="antiTheftAlert.active"
-      class="mx-4 md:mx-8 mt-4 relative overflow-hidden rounded-2xl shadow-2xl border-2 animate-pulse"
-      :class="antiTheftAlert.severity === 'high' ? 'bg-gradient-to-r from-orange-600 to-red-600 border-orange-300'
-            : antiTheftAlert.severity === 'medium' ? 'bg-gradient-to-r from-yellow-600 to-orange-600 border-yellow-300'
-            : 'bg-gradient-to-r from-yellow-500 to-yellow-600 border-yellow-200'">
-      <div class="relative p-5 flex items-center gap-4">
-        <div class="bg-white/20 p-3 rounded-full animate-bounce flex-shrink-0">
-          <span class="material-icons text-4xl text-white">security</span>
-        </div>
-        <div class="flex-1">
-          <h3 class="text-xl font-bold text-white flex items-center gap-2">
-            <span class="material-icons text-white text-2xl">security</span> ANTI-THEFT ALERT
-          </h3>
-          <p class="text-white/90 text-sm mt-1">{{ antiTheftAlert.message }}</p>
-          <p class="text-white/70 text-xs mt-1">Detected at {{ antiTheftAlert.time }} • Severity: {{ antiTheftAlert.severity.toUpperCase() }}</p>
-        </div>
-        <div class="flex items-center gap-2 flex-shrink-0">
-          <button @click="dismissAntiTheftAlert"
-            class="bg-red-600 hover:bg-red-700 px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-lg">
-            <span class="material-icons text-base">volume_off</span>
-            Mute Alarm
-          </button>
-          <button @click="dismissAntiTheftAlert"
-            class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-sm font-bold transition-all border border-white/30">
+      <!-- ===== CRASH ALERT BANNER ===== -->
+      <div v-if="crashDisplayStatus !== 'Stable'"
+        class="mb-6 relative overflow-hidden bg-gradient-to-r from-red-600 via-red-500 to-red-600 rounded-2xl shadow-2xl border-4 border-red-300 animate-pulse">
+        <div class="relative p-5 flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4 flex-1">
+            <div class="bg-white/20 p-3 rounded-full animate-bounce flex-shrink-0">
+              <span class="material-icons text-4xl text-white">warning</span>
+            </div>
+            <div class="flex-1">
+              <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                <span class="material-icons text-white text-2xl">warning</span> CRASH DETECTED
+              </h3>
+              <p class="text-white/90 text-sm mt-1">{{ crashDisplayMessage }} • Check on rider immediately!</p>
+              <a v-if="location.lat && location.lng"
+                :href="`https://www.google.com/maps?q=${location.lat},${location.lng}`" target="_blank"
+                class="inline-flex items-center gap-1 mt-2 bg-white/20 hover:bg-white/30 text-white text-xs px-3 py-1 rounded-lg transition-all border border-white/20">
+                <span class="material-icons text-sm">map</span> View Location
+              </a>
+            </div>
+          </div>
+          <button @click="dismissCrashAlert"
+            class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-sm font-bold transition-all flex-shrink-0 border border-white/30 hover:scale-105 active:scale-95">
             Dismiss
           </button>
         </div>
       </div>
-    </div>
 
-    <!-- ===== CRASH HISTORY (shown when crashes exist) ===== -->
-    <div v-if="crashEvents.length > 0" class="mx-4 md:mx-8 mt-4">
-      <div class="relative overflow-hidden bg-red-500/5 backdrop-blur-lg rounded-2xl shadow-xl p-5 border border-red-500/20">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="font-bold text-base text-red-400 flex items-center gap-2">
-            <span class="material-icons text-lg">place</span>
-            Crash Site Locations
-            <span class="bg-red-500/20 border border-red-400/30 text-red-400 text-xs px-2 py-0.5 rounded-full ml-1">{{ crashEvents.length }}</span>
-          </h3>
-          <div class="flex items-center gap-2">
-            <button @click="dismissAllCrashLocations"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm"
-              title="Clear all crash locations from view">
-              <span class="material-icons text-xs">clear_all</span>
-              <span>Dismiss All</span>
-            </button>
-            <button @click="dismissAllCrashLocations"
-              class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white/60 hover:text-white transition-all border border-white/10 flex items-center justify-center"
-              title="Close Crash Site Locations">
-              <span class="material-icons text-base">close</span>
-            </button>
+      <!-- ===== ANTI-THEFT ALERT BANNER ===== -->
+      <div v-if="antiTheftAlert.active"
+        class="mb-6 relative overflow-hidden bg-gradient-to-r from-orange-600 via-orange-500 to-orange-600 rounded-2xl shadow-2xl border-4 border-orange-300 animate-pulse">
+        <div class="relative p-4 sm:p-6 flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-3 sm:gap-4 text-center sm:text-left">
+          <div class="bg-white/20 p-3 sm:p-4 rounded-full flex-shrink-0 animate-bounce">
+            <span class="material-icons text-4xl sm:text-5xl text-white">security</span>
           </div>
-        </div>
-        <div class="space-y-3">
-          <div v-for="(event, index) in crashEvents" :key="index"
-            class="p-4 border border-red-500/20 rounded-xl bg-red-500/5">
-            <!-- Header row -->
-            <div class="flex items-center justify-between mb-3">
-              <span :class="['text-xs font-bold px-2 py-0.5 rounded-full border',
-                event.severity === 'High'
-                  ? 'bg-red-500/20 border-red-400/40 text-red-400'
-                  : 'bg-orange-500/20 border-orange-400/40 text-orange-400']">
-                {{ event.severity || 'Medium' }} Severity
-              </span>
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-white/40">{{ event.time }}</span>
-                <button @click="dismissCrashLocation(index, event)"
-                  class="p-1 rounded-lg bg-white/10 hover:bg-red-500/30 text-white/50 hover:text-red-300 border border-white/10 hover:border-red-500/30 transition-all flex items-center justify-center"
-                  title="Remove this crash location">
-                  <span class="material-icons text-sm">close</span>
-                </button>
-              </div>
-            </div>
-            <!-- Stats -->
-            <div class="grid grid-cols-2 gap-2 mb-3">
-              <div class="bg-white/5 rounded-lg p-2">
-                <p class="text-xs text-white/40">Impact</p>
-                <p class="text-sm font-bold text-white">{{ event.impactStrength }} g</p>
-              </div>
-              <div class="bg-white/5 rounded-lg p-2">
-                <p class="text-xs text-white/40">Speed</p>
-                <p class="text-sm font-bold text-white">{{ event.speed ? event.speed.toFixed(1) + ' km/h' : 'N/A' }}</p>
-              </div>
-              <div class="bg-white/5 rounded-lg p-2 col-span-2">
-                <p class="text-xs text-white/40 mb-0.5">GPS Coordinates</p>
-                <p class="text-xs font-mono text-white/60">
-                  {{ event.hasGPS ? `${Number(event.lat).toFixed(6)}, ${Number(event.lng).toFixed(6)}` : 'No GPS fix recorded' }}
-                </p>
-              </div>
-            </div>
-            <!-- Navigation buttons -->
-            <div class="flex gap-2">
-              <a v-if="event.hasGPS && event.lat && event.lng"
-                :href="`https://www.google.com/maps?q=${event.lat},${event.lng}`"
-                target="_blank" rel="noopener noreferrer"
-                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-blue-500/20 border border-blue-400/30 text-blue-400 text-xs font-bold rounded-lg hover:bg-blue-500/30 transition-all">
-                <span class="material-icons text-sm">navigation</span>Navigate to Crash Site
-              </a>
-              <div v-else
-                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white/5 border border-white/10 text-white/30 text-xs rounded-lg">
-                <span class="material-icons text-sm">gps_off</span>No GPS location
-              </div>
-              <button @click="dismissCrashLocation(index, event)"
-                class="px-3 py-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1"
-                title="Dismiss this crash location">
-                <span class="material-icons text-sm">delete</span>
-                <span>Dismiss</span>
-              </button>
-            </div>
+          <div class="flex-1 min-w-0">
+            <h3 class="text-xl sm:text-2xl font-bold text-white mb-1 flex items-center justify-center sm:justify-start gap-2">
+              <span>🚨</span> ANTI-THEFT ALERT <span>🚨</span>
+            </h3>
+            <p class="text-white/95 text-base sm:text-lg font-semibold break-words">{{ antiTheftAlert.message }}</p>
+            <p class="text-white/80 text-xs sm:text-sm mt-1 font-medium">Detected at {{ antiTheftAlert.time }} • Severity: {{ antiTheftAlert.severity.toUpperCase() }}</p>
+          </div>
+          <div class="flex sm:flex-col flex-wrap justify-center gap-2 w-full sm:w-auto mt-2 sm:mt-0 flex-shrink-0">
+            <button @click="dismissAntiTheftAlert"
+              class="bg-red-600 hover:bg-red-700 px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-lg">
+              <span class="material-icons text-base">volume_off</span>
+              Mute Alarm
+            </button>
+            <button @click="dismissAntiTheftAlert"
+              class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-bold transition-all border border-white/30">
+              Dismiss
+            </button>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- ===== MAIN ===== -->
-    <main class="flex-1 px-4 md:px-8 py-6 max-w-7xl mx-auto w-full">
-
-      <!-- Row 1: Pairing + Engine Status -->
+      <!-- ===== ROW 1: DEVICE PAIRING & EMERGENCY SOS ALERT CARD (Matches Rider Dashboard) ===== -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <!-- Device Pairing -->
+        <!-- Helmet-Motorcycle Pairing Status -->
         <div class="relative overflow-hidden bg-white/5 backdrop-blur-lg rounded-2xl shadow-lg p-5 border border-white/10 hover:border-white/20 transition-all duration-300">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-3">
-              <div :class="['p-3 rounded-xl border', helmetPaired && motorcyclePaired ? 'bg-green-500/20 border-green-400/30' : 'bg-red-500/20 border-red-400/30']">
+              <div :class="['p-3 rounded-xl', helmetPaired && motorcyclePaired ? 'bg-green-500/20 border border-green-400/30' : 'bg-red-500/20 border border-red-400/30']">
                 <span :class="['material-icons text-2xl', helmetPaired && motorcyclePaired ? 'text-green-400' : 'text-red-400']">link</span>
               </div>
               <div>
@@ -292,121 +287,245 @@
           </div>
         </div>
 
-        <!-- Engine Status -->
-        <div :class="['relative overflow-hidden rounded-2xl shadow-lg p-5 border transition-all duration-500',
-          engineRunning ? 'bg-green-500/10 border-green-400/20' : 'bg-white/5 border-white/10']">
-          <div class="flex items-center justify-between">
+        <!-- Emergency SOS Button -->
+        <div class="relative overflow-hidden bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 hover:border-red-400/40 rounded-2xl shadow-lg p-5 cursor-pointer transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 group" @click="triggerSOS">
+          <div class="absolute inset-0 bg-gradient-to-br from-red-500/5 to-transparent rounded-2xl"></div>
+          <div class="relative flex items-center justify-between">
             <div class="flex items-center gap-3">
-              <div :class="['p-3 rounded-xl border', engineRunning ? 'bg-green-500/20 border-green-400/30' : 'bg-white/5 border-white/10']">
-                <span :class="['material-icons text-2xl', engineRunning ? 'text-green-400' : 'text-white/30']">power_settings_new</span>
+              <div class="p-3 rounded-xl bg-red-500/20 border border-red-400/30 group-hover:bg-red-500/30 transition-colors">
+                <span class="material-icons text-red-400 text-3xl animate-pulse">emergency</span>
               </div>
               <div>
-                <p :class="['text-xs font-medium uppercase tracking-wide', engineRunning ? 'text-green-400/60' : 'text-white/40']">Engine Status</p>
-                <p :class="['text-lg font-bold', engineRunning ? 'text-green-400' : 'text-white/60']">
-                  {{ engineRunning ? 'Running' : 'Stopped' }}
+                <p class="text-xs text-red-400/70 font-medium uppercase tracking-wide">Emergency</p>
+                <p class="text-xl font-bold text-white">SOS Alert to Rider</p>
+              </div>
+            </div>
+            <span class="material-icons text-red-400/50 text-4xl group-hover:text-red-400 transition-colors">touch_app</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== 🛡️ RIDER STATUS & SAFETY TELEMETRY (Exact Symmetrical 1 Banner + 2x2 Equal-Size Grid as Rider Dashboard) ===== -->
+      <div class="mb-6 bg-[#0B2540]/80 border border-white/10 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl">
+        <!-- Section Header -->
+        <div class="flex items-center justify-between gap-2 pb-3.5 mb-4 border-b border-white/10">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-[#00B85C]/15 border border-[#00B85C]/30 flex items-center justify-center text-[#00B85C] flex-shrink-0">
+              <span class="material-icons text-xl">health_and_safety</span>
+            </div>
+            <div>
+              <h2 class="font-black text-white text-sm sm:text-lg tracking-tight leading-tight">Rider Status & Safety Telemetry</h2>
+              <p class="text-[11px] text-slate-400 hidden sm:block">Real-time rider readiness, speed, alcohol detection, drowsiness alertness, and vehicle stability</p>
+            </div>
+          </div>
+
+          <span
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border flex-shrink-0',
+              engineRunning
+                ? 'bg-[#00B85C]/20 border-[#00B85C]/50 text-emerald-300'
+                : 'bg-white/5 border-white/15 text-slate-300'
+            ]"
+          >
+            <span class="w-2 h-2 rounded-full" :class="engineRunning ? 'bg-[#00B85C] animate-ping' : 'bg-slate-400'"></span>
+            <span>{{ engineRunning ? 'Engine ON' : 'Engine OFF' }}</span>
+          </span>
+        </div>
+
+        <!-- TOP FULL-WIDTH RIDER STATUS BANNER -->
+        <div
+          :class="[
+            'rounded-2xl p-4 sm:p-5 mb-3.5 border-2 transition-all duration-300',
+            helmetPaired && motorcyclePaired && alcoholStatus === 'Safe'
+              ? 'bg-gradient-to-r from-[#00B85C]/20 via-[#0B2540]/90 to-[#061B2B]/90 border-[#00B85C]/60 shadow-[0_0_25px_rgba(0,184,92,0.18)]'
+              : 'bg-gradient-to-r from-red-500/20 via-[#1F1220]/90 to-[#061B2B]/90 border-red-500/45'
+          ]"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div
+                :class="[
+                  'w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border flex-shrink-0 shadow-lg',
+                  helmetPaired && motorcyclePaired && alcoholStatus === 'Safe'
+                    ? 'bg-[#00B85C]/25 border-[#00B85C] text-[#00B85C]'
+                    : 'bg-red-500/20 border-red-400/50 text-red-400'
+                ]"
+              >
+                <span class="material-icons text-2xl sm:text-3xl">
+                  {{ helmetPaired && motorcyclePaired ? 'sports_motorsports' : 'person' }}
+                </span>
+              </div>
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-white/60">Rider Status</p>
+                <p
+                  :class="[
+                    'text-xl sm:text-2xl font-black tracking-tight leading-tight truncate',
+                    helmetPaired && motorcyclePaired && alcoholStatus === 'Safe' ? 'text-[#00B85C]' : 'text-red-400'
+                  ]"
+                >
+                  {{ helmetPaired && motorcyclePaired ? 'Active' : 'Inactive' }}
+                </p>
+                <p class="text-xs text-white/75 truncate mt-0.5 font-medium">
+                  {{ helmetPaired && motorcyclePaired
+                    ? (engineRunning ? 'Rider is actively riding on the road' : 'Helmet & Motorcycle connected')
+                    : (!helmetPaired && !motorcyclePaired ? 'Both devices disconnected' : (!helmetPaired ? 'Helmet not connected' : 'Motorcycle not connected')) }}
                 </p>
               </div>
             </div>
-            <div :class="['w-3 h-3 rounded-full', engineRunning ? 'bg-green-400 animate-pulse' : 'bg-white/10']"></div>
+
+            <span
+              :class="[
+                'px-3 py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider border flex-shrink-0',
+                helmetPaired && motorcyclePaired && alcoholStatus === 'Safe'
+                  ? 'bg-[#00B85C]/25 text-emerald-300 border-[#00B85C]/50'
+                  : 'bg-red-500/25 text-red-300 border-red-400/40'
+              ]"
+            >
+              {{ helmetPaired && motorcyclePaired && alcoholStatus === 'Safe' ? 'Ready' : 'Standby' }}
+            </span>
           </div>
-          <p :class="['text-xs mt-2', engineRunning ? 'text-green-400/50' : 'text-white/25']">
-            {{ engineRunning ? 'Rider is currently on the road' : 'Motorcycle engine is off' }}
-          </p>
+
+          <!-- 3 Equal-Width Mini Status Indicators -->
+          <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/10 text-center">
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                helmetPaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
+              ]"
+            >
+              🪖 Helmet: {{ helmetPaired ? 'ON' : 'OFF' }}
+            </div>
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                motorcyclePaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
+              ]"
+            >
+              🏍️ Bike: {{ motorcyclePaired ? 'ON' : 'OFF' }}
+            </div>
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                alcoholStatus === 'Safe' ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-red-500/25 border-red-400/60 text-red-300 animate-pulse'
+              ]"
+            >
+              🔑 {{ alcoholStatus === 'Safe' ? 'Unlocked' : 'Locked' }}
+            </div>
+          </div>
+        </div>
+
+        <!-- SYMMETRICAL 2x2 GRID (Mobile/Tablet) & 4-COLUMN GRID (Desktop) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+          <!-- Card 1: Current Speed -->
+          <div
+            :class="[
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              isOverSpeed
+                ? 'bg-red-500/20 border-red-500/70 animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#7091E6]/50'
+            ]"
+          >
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', isOverSpeed ? 'bg-red-500/25 text-red-400' : 'bg-blue-500/15 text-[#7091E6]']">
+                <span class="material-icons text-xl">speed</span>
+              </div>
+              <span :class="['w-2.5 h-2.5 rounded-full', isOverSpeed ? 'bg-red-400 animate-ping' : 'bg-blue-400']"></span>
+            </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Current Speed</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', isOverSpeed ? 'text-red-400' : 'text-white']">
+                {{ currentSpeedText }}
+              </p>
+              <p class="text-[11px] text-white/45 truncate mt-0.5">
+                {{ isOverSpeed ? 'Over speed limit!' : `Limit: ${speedLimit} km/h` }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Card 2: Alertness (Linked to Alcohol Detection) -->
+          <div
+            :class="[
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              alcoholStatus !== 'Safe'
+                ? 'bg-amber-500/20 border-amber-400/80 shadow-[0_0_20px_rgba(245,158,11,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
+            ]"
+          >
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', alcoholStatus !== 'Safe' ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 text-[#8697C4]']">
+                <span class="material-icons text-xl">{{ alcoholStatus !== 'Safe' ? 'bedtime' : 'visibility' }}</span>
+              </div>
+              <span :class="['w-2.5 h-2.5 rounded-full', alcoholStatus === 'Safe' ? 'bg-emerald-400' : 'bg-amber-400 animate-ping']"></span>
+            </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Alertness</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-amber-300' : 'text-white']">
+                {{ alcoholStatus === 'Safe' ? 'Normal' : 'Drowsy' }}
+              </p>
+              <p :class="['text-[11px] truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-amber-200 font-medium' : 'text-white/45']">
+                {{ alcoholStatus !== 'Safe' ? 'Drowsiness detected!' : 'No drowsiness' }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Card 3: Alcohol Detection -->
+          <div
+            :class="[
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              alcoholStatus !== 'Safe'
+                ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
+            ]"
+          >
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', alcoholStatus !== 'Safe' ? 'bg-red-500/25 text-red-400' : 'bg-white/10 text-[#7091E6]']">
+                <span class="material-icons text-xl">local_bar</span>
+              </div>
+              <span :class="['w-2.5 h-2.5 rounded-full', alcoholStatus === 'Safe' ? 'bg-emerald-400' : 'bg-red-400 animate-ping']"></span>
+            </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Alcohol</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-red-400' : 'text-white']">
+                {{ alcoholStatus }}
+              </p>
+              <p :class="['text-[11px] truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-red-200 font-medium' : 'text-white/45']">
+                {{ alcoholStatus !== 'Safe' ? 'Alcohol detected!' : 'No alcohol detected' }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Card 4: Vehicle Status -->
+          <div
+            :class="[
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              crashDisplayStatus !== 'Stable'
+                ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
+            ]"
+          >
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', crashDisplayStatus !== 'Stable' ? 'bg-red-500/25 text-red-400' : 'bg-emerald-500/15 text-emerald-400']">
+                <span class="material-icons text-xl">{{ crashDisplayStatus !== 'Stable' ? 'car_crash' : 'verified_user' }}</span>
+              </div>
+              <span :class="['w-2.5 h-2.5 rounded-full', crashDisplayStatus === 'Stable' ? 'bg-emerald-400' : 'bg-amber-400 animate-ping']"></span>
+            </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Vehicle Status</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', crashDisplayStatus !== 'Stable' ? 'text-red-400' : 'text-white']">
+                {{ crashDisplayStatus === 'Stable' ? 'Stable' : 'Crash Alert' }}
+              </p>
+              <p class="text-[11px] text-white/45 truncate mt-0.5">
+                {{ crashDisplayStatus === 'Stable' ? 'No incidents' : 'Alert active!' }}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Row 2: Status Cards (mirrors user dashboard) -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
-        <!-- Rider Status -->
-        <div :class="['group relative overflow-hidden text-white rounded-3xl shadow-xl p-5 transition-all duration-500 hover:scale-105 col-span-1',
-          engineRunning ? 'bg-gradient-to-br from-[#3D52A0] via-[#4a5fb8] to-[#2a3a70]' : 'bg-gradient-to-br from-red-600 via-red-500 to-red-700 animate-pulse']">
-          <div class="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-12 -mt-12"></div>
-          <div class="relative">
-            <div class="flex items-center justify-between mb-3">
-              <div :class="['p-2 rounded-xl', engineRunning ? 'bg-white/20' : 'bg-white/30 animate-bounce']">
-                <span class="material-icons text-2xl">person</span>
-              </div>
-              <div :class="['w-3 h-3 rounded-full', engineRunning ? 'bg-green-400 animate-pulse' : 'bg-yellow-300 animate-ping']"></div>
-            </div>
-            <p class="text-xs opacity-70 mb-1">Rider Status</p>
-            <p class="text-xl font-bold">{{ engineRunning ? 'Active' : 'Inactive' }}</p>
-            <p class="text-xs opacity-60 mt-1">{{ engineRunning ? 'On the road' : 'Engine off' }}</p>
-          </div>
-        </div>
-
-        <!-- Speed -->
-        <div :class="['group relative overflow-hidden text-white rounded-3xl shadow-xl p-5 transition-all duration-500 hover:scale-105 col-span-1',
-          isOverSpeed ? 'bg-gradient-to-br from-red-500 via-red-600 to-red-700 animate-pulse' : 'bg-gradient-to-br from-[#7091E6] via-[#6081d6] to-[#5571c6]']">
-          <div class="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-12 -mt-12"></div>
-          <div class="relative">
-            <div class="flex items-center justify-between mb-3">
-              <div class="bg-white/20 p-2 rounded-xl">
-                <span class="material-icons text-2xl">speed</span>
-              </div>
-              <div :class="['w-3 h-3 rounded-full', isOverSpeed ? 'bg-yellow-300 animate-pulse' : 'bg-blue-300']"></div>
-            </div>
-            <p class="text-xs opacity-70 mb-1">Current Speed</p>
-            <p class="text-xl font-bold">{{ currentSpeedText }}</p>
-            <p class="text-xs opacity-60 mt-1">{{ isOverSpeed ? 'Over speed limit!' : `Limit: ${speedLimit} km/h` }}</p>
-          </div>
-        </div>
-
-        <!-- Alertness -->
-        <div class="group relative overflow-hidden bg-gradient-to-br from-[#8697C4] via-[#7687b4] to-[#6677a4] text-white rounded-3xl shadow-xl p-5 transition-all duration-500 hover:scale-105 col-span-1">
-          <div class="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-12 -mt-12"></div>
-          <div class="relative">
-            <div class="flex items-center justify-between mb-3">
-              <div class="bg-white/20 p-2 rounded-xl">
-                <span class="material-icons text-2xl">visibility</span>
-              </div>
-              <div class="w-3 h-3 rounded-full bg-green-400"></div>
-            </div>
-            <p class="text-xs opacity-70 mb-1">Alertness</p>
-            <p class="text-xl font-bold">{{ alcoholStatus === 'Safe' ? 'Normal' : 'Impaired' }}</p>
-            <p class="text-xs opacity-60 mt-1">{{ alcoholStatus === 'Safe' ? 'No impairment' : 'Alcohol detected' }}</p>
-          </div>
-        </div>
-
-        <!-- Alcohol -->
-        <div :class="['group relative overflow-hidden text-white rounded-3xl shadow-xl p-5 transition-all duration-500 hover:scale-105 col-span-1',
-          alcoholStatus === 'Safe' ? 'bg-gradient-to-br from-[#3D52A0] via-[#4a5fb8] to-[#2a3a70]' : 'bg-gradient-to-br from-red-500 via-red-600 to-red-700 animate-pulse']">
-          <div class="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-12 -mt-12"></div>
-          <div class="relative">
-            <div class="flex items-center justify-between mb-3">
-              <div class="bg-white/20 p-2 rounded-xl">
-                <span class="material-icons text-2xl">local_bar</span>
-              </div>
-              <div :class="['w-3 h-3 rounded-full', alcoholStatus === 'Safe' ? 'bg-green-400' : 'bg-red-300 animate-pulse']"></div>
-            </div>
-            <p class="text-xs opacity-70 mb-1">Alcohol</p>
-            <p class="text-xl font-bold">{{ alcoholStatus }}</p>
-            <p class="text-xs opacity-60 mt-1">{{ alcoholStatus === 'Safe' ? 'No alcohol detected' : 'Danger level!' }}</p>
-          </div>
-        </div>
-
-        <!-- Crash -->
-        <div :class="['group relative overflow-hidden text-white rounded-3xl shadow-xl p-5 transition-all duration-500 hover:scale-105 col-span-1',
-          crashDisplayStatus === 'Stable' ? 'bg-gradient-to-br from-green-600 via-green-700 to-green-800' : 'bg-gradient-to-br from-red-600 via-red-700 to-red-800 animate-pulse']">
-          <div class="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-12 -mt-12"></div>
-          <div class="relative">
-            <div class="flex items-center justify-between mb-3">
-              <div class="bg-white/20 p-2 rounded-xl">
-                <span class="material-icons text-2xl">warning</span>
-              </div>
-              <div :class="['w-3 h-3 rounded-full', crashDisplayStatus === 'Stable' ? 'bg-emerald-300' : 'bg-yellow-300 animate-pulse']"></div>
-            </div>
-            <p class="text-xs opacity-70 mb-1">Vehicle Status</p>
-            <p class="text-xl font-bold">{{ crashDisplayStatus }}</p>
-            <p class="text-xs opacity-60 mt-1">{{ crashDisplayStatus === 'Stable' ? 'No incidents' : 'Alert active' }}</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Row 3: Speed Limit Control (Emergency Contact only � interactive) -->
-      <div class="relative overflow-hidden rounded-2xl shadow-2xl p-6 mb-6 transition-all duration-500 border border-white/10"
+      <!-- ===== SPEED LIMIT CONTROL (Guardian Interactive Slider + Presets) ===== -->
+      <div class="relative overflow-hidden rounded-3xl shadow-2xl p-5 sm:p-6 mb-6 transition-all duration-500 border border-white/10"
         :style="{ background: speedLimitGradient }">
         <div class="relative">
-          <!-- Header -->
           <div class="flex items-center justify-between mb-5">
             <div class="flex items-center gap-3">
               <div class="bg-white/20 backdrop-blur-sm p-2.5 rounded-xl">
@@ -416,7 +535,7 @@
                 <h3 class="text-base font-bold text-white">Speed Limit Control</h3>
                 <p class="text-white/80 text-xs flex items-center gap-1">
                   <span class="material-icons text-xs">verified</span>
-                  Guardian safety control — sets the speed threshold on the rider's bike
+                  Guardian safety control — sets the speed threshold on {{ riderName }}'s bike
                 </p>
               </div>
             </div>
@@ -427,15 +546,11 @@
             </div>
           </div>
 
-          <!-- Progress bar with threshold marker and current speed indicator -->
           <div class="relative mb-3">
-            <!-- Track background -->
             <div class="w-full h-6 rounded-full bg-black/30 overflow-visible relative border border-white/20">
-              <!-- Fill -->
               <div class="h-full rounded-full transition-all duration-300 absolute top-0 left-0"
                 :style="{ width: `${(speedLimit / 120) * 100}%`, background: speedBarColor }"></div>
 
-              <!-- Current speed indicator (white vertical line) -->
               <div v-if="currentSpeed > 0"
                 class="absolute top-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none z-10"
                 :style="{ left: `${Math.min((currentSpeed / 120) * 100, 100)}%` }">
@@ -445,7 +560,6 @@
                 </span>
               </div>
 
-              <!-- Threshold marker (diamond shape at the set limit) -->
               <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none z-10"
                 :style="{ left: `${(speedLimit / 120) * 100}%` }">
                 <div class="w-5 h-5 bg-white rotate-45 shadow-xl border-2 border-white/80"
@@ -453,18 +567,15 @@
               </div>
             </div>
 
-            <!-- Visible interactive range input on top -->
             <input type="range" min="20" max="120" step="5" v-model.number="speedLimit"
               @input="updateSpeedLimitInFirebase"
               class="absolute inset-0 w-full h-6 opacity-0 cursor-pointer z-20" />
           </div>
 
-          <!-- Labels -->
           <div class="flex justify-between text-xs font-bold text-white/60 mt-2">
             <span>0</span><span>30</span><span>60</span><span>90</span><span>120 km/h</span>
           </div>
 
-          <!-- Quick Preset Buttons and +/- adjustments -->
           <div class="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-white/10">
             <div class="flex items-center gap-2">
               <button @click="adjustSpeedLimit(-5)" type="button"
@@ -488,23 +599,6 @@
             </div>
           </div>
 
-          <!-- Legend -->
-          <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-white/70">
-            <div class="flex items-center gap-1.5">
-              <div class="w-3 h-3 bg-white rotate-45"></div>
-              <span>Limit threshold</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <div class="w-0.5 h-4 bg-white rounded-full"></div>
-              <span>Current speed</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <div :class="['w-2.5 h-2.5 rounded-full', speedZoneColor]"></div>
-              <span>{{ speedZoneLabel }}</span>
-            </div>
-          </div>
-
-          <!-- Over-speed alert -->
           <div v-if="isOverSpeed"
             class="mt-4 flex items-center gap-2 bg-red-500/20 border border-red-400/30 rounded-xl px-4 py-2.5">
             <span class="material-icons text-red-300 text-sm animate-pulse">warning</span>
@@ -515,26 +609,37 @@
         </div>
       </div>
 
-      <!-- Row 4: Location + Speed Tabs -->
-      <div class="mb-4">
-        <div class="bg-white/5 backdrop-blur-md rounded-2xl p-1.5 border border-white/10 flex gap-1.5">
-          <button v-for="tab in ['Rider Location', 'Speed Data', 'Recent Alerts']" :key="tab"
+      <!-- ===== 4 NAVIGATION TABS (Rider Location, Trip History, Speed Data, Recent Alerts) ===== -->
+      <div class="mb-4 relative z-10">
+        <div class="bg-[#0B2540]/80 backdrop-blur-md rounded-2xl p-1.5 border border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          <button v-for="tab in ['Rider Location', 'Trip History', 'Speed Data', 'Recent Alerts']" :key="tab"
             @click="activeTab = tab"
-            :class="['flex-1 px-4 py-2 rounded-xl font-semibold text-sm transition-all duration-300',
-              activeTab === tab ? 'bg-gradient-to-r from-[#3D52A0] to-[#7091E6] text-white shadow-lg' : 'text-white/40 hover:text-white/70 hover:bg-white/5']">
-            {{ tab }}
+            :class="['px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-300 flex items-center justify-center gap-1.5',
+              activeTab === tab
+                ? 'bg-[#00B85C] text-white shadow-lg shadow-[#00B85C]/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5']">
+            <span class="material-icons text-base">
+              {{ tab === 'Rider Location' ? 'location_on' : tab === 'Trip History' ? 'route' : tab === 'Speed Data' ? 'speed' : 'notifications_active' }}
+            </span>
+            <span>{{ tab }}</span>
+            <span v-if="tab === 'Trip History' && recentTrips.length > 0" class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/25 text-white">
+              {{ recentTrips.length }}
+            </span>
+            <span v-if="tab === 'Recent Alerts' && alerts.length > 0" class="px-1.5 py-0.2 rounded-full text-[10px] bg-red-500 text-white">
+              {{ alerts.length }}
+            </span>
           </button>
         </div>
       </div>
 
-      <!-- Tab: Rider Location -->
-      <div v-show="activeTab === 'Rider Location'" class="bg-white/5 backdrop-blur-lg rounded-2xl shadow-2xl p-6 md:p-8 mb-6 border border-white/10">
+      <!-- TAB 1: RIDER LOCATION -->
+      <div v-show="activeTab === 'Rider Location'" class="bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-2xl p-4 sm:p-6 md:p-8 mb-6 border border-white/10">
         <h3 class="text-lg font-bold text-white mb-5 flex items-center gap-2">
-          <span class="material-icons text-[#7091E6]">location_on</span>
-          Rider Location Monitoring
-          <span class="ml-auto flex items-center gap-1 text-xs font-normal text-green-400 bg-green-500/10 px-3 py-1 rounded-full border border-green-400/20">
-            <span class="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse"></span>
-            Live GPS Module
+          <span class="material-icons text-[#00B85C]">location_on</span>
+          <span>Rider Live Location Monitoring</span>
+          <span class="ml-auto flex items-center gap-1.5 text-xs font-bold text-emerald-300 bg-[#00B85C]/15 px-3 py-1 rounded-full border border-[#00B85C]/30">
+            <span class="w-1.5 h-1.5 bg-[#00B85C] rounded-full animate-pulse"></span>
+            Live GPS Tracking
           </span>
         </h3>
         <EmergencyRiderMap
@@ -549,15 +654,19 @@
         />
       </div>
 
-      <!-- Tab: Speed Data -->
-      <div v-show="activeTab === 'Speed Data'" class="bg-white/5 backdrop-blur-lg rounded-2xl shadow-2xl p-6 md:p-8 mb-6 border border-white/10">
+      <!-- TAB 2: FULL INTERACTIVE TRIP HISTORY (With FROM/TO Map Pins & Date Filters) -->
+      <div v-show="activeTab === 'Trip History'" class="mb-6">
+        <TripHistory :user-id="userUID" :read-only="true" />
+      </div>
+
+      <!-- TAB 3: SPEED DATA -->
+      <div v-show="activeTab === 'Speed Data'" class="bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-2xl p-6 md:p-8 mb-6 border border-white/10">
         <h3 class="text-lg font-bold text-white mb-5 flex items-center gap-2">
-          <span class="material-icons text-[#7091E6]">speed</span>
+          <span class="material-icons text-[#00B85C]">speed</span>
           Speed Monitoring
         </h3>
 
-        <!-- Live Speed Gauge -->
-        <div class="bg-white/5 border border-white/10 rounded-2xl p-6 mb-4">
+        <div class="bg-[#061B2B]/80 border border-white/10 rounded-2xl p-6 mb-4">
           <div class="flex items-center justify-between mb-4">
             <h4 class="font-bold text-white/70">Live Speed</h4>
             <span :class="['px-3 py-1 rounded-full text-xs font-bold border',
@@ -577,21 +686,20 @@
           <div class="mt-4 w-full h-2 bg-white/10 rounded-full overflow-hidden">
             <div class="h-full rounded-full transition-all duration-500"
               :style="{ width: `${Math.min((currentSpeed / Math.max(speedLimit * 1.5, 1)) * 100, 100)}%`,
-                        background: isOverSpeed ? '#ef4444' : '#3b82f6' }">
+                        background: isOverSpeed ? '#ef4444' : '#00B85C' }">
             </div>
           </div>
         </div>
 
-        <!-- Speed History -->
-        <div class="bg-white/5 border border-white/10 rounded-2xl p-5">
+        <div class="bg-[#061B2B]/80 border border-white/10 rounded-2xl p-5">
           <h4 class="font-bold text-white/60 mb-4 flex items-center gap-2 text-sm">
-            <span class="material-icons text-base text-[#7091E6]">timeline</span> Recent Speed History
+            <span class="material-icons text-base text-[#00B85C]">timeline</span> Recent Speed History
           </h4>
           <div v-if="speedHistory.length > 0" class="flex items-end gap-1 h-16">
             <div v-for="(speed, i) in speedHistory.slice(-20)" :key="i"
               class="flex-1 rounded-t transition-all duration-300"
               :style="{ height: `${Math.min((speed / Math.max(speedLimit * 1.5, 1)) * 100, 100)}%`,
-                        background: speed > speedLimit ? '#ef4444' : '#22c55e' }"
+                        background: speed > speedLimit ? '#ef4444' : '#00B85C' }"
               :title="`${speed.toFixed(0)} km/h`">
             </div>
           </div>
@@ -599,8 +707,8 @@
         </div>
       </div>
 
-      <!-- Tab: Recent Alerts -->
-      <div v-show="activeTab === 'Recent Alerts'" class="bg-white/5 backdrop-blur-lg rounded-2xl shadow-2xl p-6 md:p-8 mb-6 border border-white/10">
+      <!-- TAB 4: RECENT ALERTS -->
+      <div v-show="activeTab === 'Recent Alerts'" class="bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-2xl p-6 md:p-8 mb-6 border border-white/10">
         <div class="flex items-center justify-between mb-5">
           <div class="flex items-center gap-2">
             <span class="material-icons text-[#7091E6]">notifications_active</span>
@@ -613,14 +721,12 @@
           </button>
         </div>
 
-        <!-- Empty state -->
         <div v-if="alerts.length === 0" class="text-center py-12">
           <span class="material-icons text-5xl text-white/10 mb-3 block">notifications_none</span>
           <p class="text-white/30 font-medium">No alerts since you opened this page</p>
           <p class="text-white/20 text-xs mt-1">Alerts from the rider's motorcycle and helmet will appear here</p>
         </div>
 
-        <!-- Alert items -->
         <div v-else class="space-y-2 max-h-80 overflow-y-auto custom-scrollbar pr-1">
           <div v-for="(alert, index) in alerts" :key="index"
             :class="['group flex items-start gap-3 p-3 rounded-xl border transition-all duration-200',
@@ -635,8 +741,6 @@
                 : alert.type === 'speed'
                   ? 'bg-amber-500/10 border-amber-500/20'
                 : 'bg-blue-500/10 border-blue-500/20']">
-
-            <!-- Icon -->
             <div :class="['flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center mt-0.5',
               alert.type === 'danger' || alert.type === 'crash' ? 'bg-red-500/20' :
               alert.type === 'alcohol' ? 'bg-orange-500/20' :
@@ -658,8 +762,6 @@
                    alert.type === 'info' ? 'info' : 'notifications' }}
               </span>
             </div>
-
-            <!-- Content -->
             <div class="flex-1 min-w-0">
               <p :class="['font-semibold text-sm leading-tight',
                 alert.type === 'danger' || alert.type === 'crash' ? 'text-red-300' :
@@ -672,8 +774,6 @@
               <p v-if="alert.details" class="text-xs text-white/40 mt-0.5 truncate">{{ alert.details }}</p>
               <p class="text-xs text-white/25 mt-0.5">{{ alert.time }}</p>
             </div>
-
-            <!-- Delete -->
             <button @click="alerts.splice(index, 1)"
               class="flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400 p-1 rounded-lg hover:bg-red-500/10">
               <span class="material-icons text-sm">close</span>
@@ -682,14 +782,158 @@
         </div>
       </div>
 
+      <!-- ===== RECENT TRIPS PREVIEW SECTION (Mirrors Rider Dashboard + Quick Button to Full Trip History) ===== -->
+      <section v-show="activeTab !== 'Trip History'" class="mb-6">
+        <div class="relative overflow-hidden bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-xl p-6 border border-white/10 hover:border-[#00B85C]/30 transition-all duration-300">
+          <div class="flex items-center justify-between mb-5">
+            <h3 class="text-lg font-bold text-white flex items-center gap-2">
+              <span class="material-icons text-[#00B85C]">route</span>
+              <span>Rider's Recent Trips & Travel Places</span>
+              <span v-if="recentTrips.length > 0" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#00B85C]/15 text-[#00B85C] border border-[#00B85C]/30">
+                {{ recentTrips.length }}
+              </span>
+            </h3>
+            <button @click="activeTab = 'Trip History'"
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00B85C]/15 hover:bg-[#00B85C]/25 border border-[#00B85C]/40 text-emerald-300 text-xs font-bold transition-all">
+              <span class="material-icons text-sm">map</span>
+              <span>Open Full Trip History & Map Pins</span>
+            </button>
+          </div>
+
+          <div v-if="recentTrips.length > 0" class="relative space-y-3 max-h-72 overflow-y-auto custom-scrollbar pr-1">
+            <div v-for="trip in recentTrips.slice(0, 5)" :key="trip.id"
+              class="group relative overflow-hidden p-4 border border-white/10 rounded-xl bg-[#061B2B]/70 hover:border-[#00B85C]/40 hover:bg-white/5 transition-all duration-300">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="space-y-1.5 flex-1 min-w-0">
+                  <div class="flex items-center gap-2 text-xs text-[#00B85C] font-bold">
+                    <span class="material-icons text-xs">schedule</span>
+                    <span>{{ formatEcTripTime(trip) }}</span>
+                    <span class="text-white/40">•</span>
+                    <span class="text-white/80">{{ Number(trip.distance || trip.totalDistance || 0).toFixed(2) }} km</span>
+                  </div>
+                  <p class="text-sm flex items-start gap-2 text-white/80">
+                    <span class="material-icons text-[#00B85C] text-base mt-0.5">trip_origin</span>
+                    <span><strong class="text-white/50">From:</strong> {{ trip.startLocationName || formatEcLatLng(trip.startLat || trip.from?.lat, trip.startLng || trip.from?.lng) }}</span>
+                  </p>
+                  <p class="text-sm flex items-start gap-2 text-white/80">
+                    <span class="material-icons text-red-400 text-base mt-0.5">location_on</span>
+                    <span><strong class="text-white/50">To:</strong> {{ trip.endLocationName || formatEcLatLng(trip.endLat || trip.to?.lat, trip.endLng || trip.to?.lng) }}</span>
+                  </p>
+                  <p class="text-xs flex items-center gap-2 text-white/60">
+                    <span class="material-icons text-[#7091E6] text-sm">speed</span>
+                    <span><strong>Max Speed:</strong> {{ Number(trip.maxSpeed || 0).toFixed(1) }} km/h</span>
+                  </p>
+                </div>
+                <div class="flex sm:flex-col gap-2">
+                  <button @click="activeTab = 'Trip History'"
+                    class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#00B85C]/20 border border-[#00B85C]/40 text-emerald-300 text-xs font-bold rounded-lg hover:bg-[#00B85C]/30 transition-all">
+                    <span class="material-icons text-sm">pin_drop</span>View Map Pins
+                  </button>
+                  <a :href="getEcGoogleMapsLink(trip)" target="_blank" rel="noopener noreferrer"
+                    class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#3D52A0]/30 border border-[#7091E6]/30 text-[#7091E6] text-xs font-semibold rounded-lg hover:bg-[#3D52A0]/50 transition-all">
+                    <span class="material-icons text-sm">navigation</span>Google Maps
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else class="text-center py-10">
+            <span class="material-icons text-5xl text-white/10 mb-3 block">explore_off</span>
+            <p class="text-white/30 font-medium">No trips recorded for {{ riderName }} yet</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== CRASH SITE LOCATIONS SECTION ===== -->
+      <section v-if="crashEvents.length > 0" class="mb-6">
+        <div class="relative overflow-hidden bg-red-500/5 backdrop-blur-lg rounded-2xl shadow-xl p-5 border border-red-500/20">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-base text-red-400 flex items-center gap-2">
+              <span class="material-icons text-lg">place</span>
+              Crash Site Locations
+              <span class="bg-red-500/20 border border-red-400/30 text-red-400 text-xs px-2 py-0.5 rounded-full ml-1">{{ crashEvents.length }}</span>
+            </h3>
+            <div class="flex items-center gap-2">
+              <button @click="dismissAllCrashLocations"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm">
+                <span class="material-icons text-xs">clear_all</span>
+                <span>Dismiss All</span>
+              </button>
+            </div>
+          </div>
+          <div class="space-y-3">
+            <div v-for="(event, index) in crashEvents" :key="index"
+              class="p-4 border border-red-500/20 rounded-xl bg-red-500/5">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-bold px-2 py-0.5 rounded-full border bg-red-500/20 border-red-400/40 text-red-400">
+                  {{ event.severity || 'High' }} Severity
+                </span>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-white/40">{{ event.time }}</span>
+                  <button @click="dismissCrashLocation(index, event)"
+                    class="p-1 rounded-lg bg-white/10 hover:bg-red-500/30 text-white/50 hover:text-red-300 border border-white/10 transition-all flex items-center justify-center">
+                    <span class="material-icons text-sm">close</span>
+                  </button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 mb-3">
+                <div class="bg-white/5 rounded-lg p-2">
+                  <p class="text-xs text-white/40">Impact</p>
+                  <p class="text-sm font-bold text-white">{{ event.impactStrength }} g</p>
+                </div>
+                <div class="bg-white/5 rounded-lg p-2">
+                  <p class="text-xs text-white/40">Lean Angle</p>
+                  <p class="text-sm font-bold text-white">{{ event.roll ? Math.abs(event.roll).toFixed(1) + '°' : 'N/A' }}</p>
+                </div>
+                <div class="bg-white/5 rounded-lg p-2 col-span-2">
+                  <p class="text-xs text-white/40 mb-0.5">GPS Coordinates</p>
+                  <p class="text-xs font-mono text-white/60">
+                    {{ event.hasGPS ? `${Number(event.lat).toFixed(6)}, ${Number(event.lng).toFixed(6)}` : 'No GPS fix recorded' }}
+                  </p>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <a v-if="event.hasGPS && event.lat && event.lng"
+                  :href="`https://www.google.com/maps?q=${event.lat},${event.lng}`"
+                  target="_blank" rel="noopener noreferrer"
+                  class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-blue-500/20 border border-blue-400/30 text-blue-400 text-xs font-bold rounded-lg hover:bg-blue-500/30 transition-all">
+                  <span class="material-icons text-sm">navigation</span>Navigate to Crash Site
+                </a>
+                <button @click="dismissCrashLocation(index, event)"
+                  class="px-3 py-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1">
+                  <span class="material-icons text-sm">delete</span>
+                  <span>Dismiss</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
-    <!-- Footer -->
-    <footer class="bg-[#0a0f1e] text-center py-5 text-white border-t border-white/5">
-      <p class="font-semibold text-sm text-white/40">� 2025 VIGILERT. All rights reserved.</p>
-      <p class="text-xs text-white/20 mt-1">Emergency Contact Monitoring System</p>
-    </footer>
-  
+    <!-- Mobile Bottom Navigation Bar for Emergency Contact -->
+    <nav class="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#061B2B]/95 backdrop-blur-xl border-t border-white/10 px-2 py-1.5">
+      <div class="grid grid-cols-4 gap-1 max-w-md mx-auto">
+        <button @click="activeTab = 'Rider Location'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Rider Location' ? 'text-[#00B85C]' : 'text-slate-400']">
+          <span class="material-icons text-xl">location_on</span>
+          <span>Location</span>
+        </button>
+        <button @click="activeTab = 'Trip History'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Trip History' ? 'text-[#00B85C]' : 'text-slate-400']">
+          <span class="material-icons text-xl">route</span>
+          <span>Trips</span>
+        </button>
+        <button @click="activeTab = 'Speed Data'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Speed Data' ? 'text-[#00B85C]' : 'text-slate-400']">
+          <span class="material-icons text-xl">speed</span>
+          <span>Speed</span>
+        </button>
+        <button @click="activeTab = 'Recent Alerts'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Recent Alerts' ? 'text-[#00B85C]' : 'text-slate-400']">
+          <span class="material-icons text-xl">notifications_active</span>
+          <span>Alerts</span>
+        </button>
+      </div>
+    </nav>
+
       <!-- ===== SOS CONFIRMATION MODAL (Emergency Contact sends to Rider) ===== -->
       <div v-if="showSosConfirmModal" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
         <div class="relative w-full max-w-md bg-[#0A1A2F] border-2 border-red-500/50 rounded-3xl p-6 shadow-2xl text-center overflow-hidden">
@@ -824,8 +1068,10 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { database } from '../firebase/config';
-import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged } from 'firebase/database';
+import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged, get, remove } from 'firebase/database';
 import EmergencyRiderMap from '../components/EmergencyRiderMap.vue';
+import TripHistory from './TripHistory.vue';
+import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 import {
   getNotificationPermission,
   isPushEnabled,
@@ -873,7 +1119,32 @@ const alcoholStatus       = ref('Safe');
 const crashDisplayStatus  = ref('Stable');
 const crashDisplayMessage = ref('Normal');
 const crashEvents         = ref([]);
+const recentTrips         = ref([]);
+const lastEcCrashTime     = ref(0);
 const activeTab           = ref('Rider Location');
+
+const formatEcLatLng = (lat, lng) => {
+  const nLat = parseFloat(lat);
+  const nLng = parseFloat(lng);
+  return (!isNaN(nLat) && !isNaN(nLng) && (nLat !== 0 || nLng !== 0)) ? `${nLat.toFixed(5)}, ${nLng.toFixed(5)}` : 'Stationary Base';
+};
+
+const formatEcTripTime = (trip) => {
+  const raw = Number(trip.timestamp || trip.endTime || trip.startTime || 0);
+  if (raw > 1700000000000) {
+    return new Date(raw).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  return 'Recorded Ride';
+};
+
+const getEcGoogleMapsLink = (trip) => {
+  const sLat = trip.startLat || trip.from?.lat || 0;
+  const sLng = trip.startLng || trip.from?.lng || 0;
+  const eLat = trip.endLat || trip.to?.lat || sLat;
+  const eLng = trip.endLng || trip.to?.lng || sLng;
+  if (!sLat || !sLng) return 'https://www.google.com/maps';
+  return `https://www.google.com/maps/dir/?api=1&origin=${sLat},${sLng}&destination=${eLat},${eLng}`;
+};
 const alerts              = ref([]);
 const speedHistory        = ref([]);
 const location            = ref({ lat: null, lng: null });
@@ -1319,11 +1590,16 @@ const setupFirebaseListeners = () => {
     if (d.gps?.satellites !== undefined) satelliteCount.value = d.gps.satellites;
     else if (d.satellites !== undefined) satelliteCount.value = d.satellites;
 
-    // Crash flag from live data (immediate, before crash event arrives)
-    if (d.crashDetected) {
+    // Crash flag from live data (or direct severe tilt >= 45° / impact >= 3.0g)
+    const ecMpu = d.mpu6050;
+    const ecLean = ecMpu ? Math.max(Number(ecMpu.leanAngle || 0), Math.abs(Number(ecMpu.roll || 0)), Math.abs(Number(ecMpu.pitch || 0))) : 0;
+    const ecAccel = ecMpu ? Number(ecMpu.totalAccel || 9.8) : 9.8;
+    const isEcSevereTilt = Boolean(ecMpu && ecAccel >= 3.5 && (ecLean >= 45.0 || (engineRunning.value && ecLean >= 40.0) || (ecAccel / 9.80665) >= 3.0));
+
+    if (d.crashDetected || isEcSevereTilt) {
+      lastEcCrashTime.value = Date.now();
       crashDisplayStatus.value  = 'Alert';
-      crashDisplayMessage.value = 'Crash Detected';
-      // If no crash event has been indexed yet, synthesize live crash marker on the map
+      crashDisplayMessage.value = 'Crash Detected!';
       if (crashEvents.value.length === 0 && location.value.lat && location.value.lng && (!dismissedCrashKeys.value || !dismissedCrashKeys.value.has('live_synth'))) {
         crashEvents.value.unshift({
           timestamp: Date.now(),
@@ -1337,8 +1613,8 @@ const setupFirebaseListeners = () => {
           speed: d.speed || 0
         });
       }
-    } else {
-      // Vehicle uprighted / balance stable - clear alert banner immediately
+    } else if (Date.now() - lastEcCrashTime.value >= 15000) {
+      // Vehicle uprighted after 15s latch -> clear alert banner
       stopAlertSound();
       crashDisplayStatus.value  = 'Stable';
       crashDisplayMessage.value = 'Vehicle Stable';
@@ -1415,11 +1691,11 @@ const setupFirebaseListeners = () => {
     crashEvents.value.unshift(crashEvent);
     if (crashEvents.value.length > 5) crashEvents.value = crashEvents.value.slice(0, 5);
 
-    // Only activate alert banner if initial load is done AND crash event is fresh (last 60s)
-    const isFresh = (Date.now() - (event.timestamp || 0)) < 60000;
-    if (initialCrashLoadDone && isFresh) {
+    // Activate alert banner whenever a new crash child arrives after initial pre-indexing
+    if (initialCrashLoadDone) {
+      lastEcCrashTime.value = Date.now();
       crashDisplayStatus.value  = 'Alert';
-      crashDisplayMessage.value = 'Crash Detected';
+      crashDisplayMessage.value = 'Crash Detected!';
     }
 
     addAlert('crash', '🚨 CRASH DETECTED!',
@@ -1519,6 +1795,30 @@ const setupFirebaseListeners = () => {
   onValue(dbRef(database, `helmet_public/${userUID}/settings/speedLimit`), snap => {
     const d = snap.val();
     if (d !== null && d !== undefined) speedLimit.value = d;
+  });
+
+  // -- 9b. Rider Trips Sync (so Emergency Contact can monitor where the rider travels) --
+  onValue(dbRef(database, `helmet_public/${userUID}/trips`), snap => {
+    const data = snap.val();
+    if (!data) {
+      recentTrips.value = [];
+      return;
+    }
+    const list = Object.entries(data).map(([id, t]) => ({ id, ...t }));
+    list.sort((a, b) => Number(b.timestamp || b.endTime || b.startTime || 0) - Number(a.timestamp || a.endTime || a.startTime || 0));
+    recentTrips.value = list;
+    list.slice(0, 8).forEach(t => {
+      const sLat = t.startLat || t.from?.lat;
+      const sLng = t.startLng || t.from?.lng;
+      if (sLat && sLng && (!t.startLocationName || t.startLocationName.includes(','))) {
+        reverseGeocodeLocation(sLat, sLng).then(addr => { if (addr) t.startLocationName = addr; });
+      }
+      const eLat = t.endLat || t.to?.lat;
+      const eLng = t.endLng || t.to?.lng;
+      if (eLat && eLng && (!t.endLocationName || t.endLocationName.includes(','))) {
+        reverseGeocodeLocation(eLat, eLng).then(addr => { if (addr) t.endLocationName = addr; });
+      }
+    });
   });
 
   // -- 10. Rider profile & avatar sync for map marker ------------------------

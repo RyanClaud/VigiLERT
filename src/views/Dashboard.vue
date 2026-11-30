@@ -1091,6 +1091,7 @@ let gpsWatchId = null;
 let crashInterval = null;
 let flashCount = 0;
 let lastCrashTimestamp = null;
+const lastUiCrashTriggerTime = ref(0);
 
 // ✅ FIXED: Use authenticated user's UID dynamically
 const userId = computed(() => authStore.user?.uid || null);
@@ -1735,16 +1736,29 @@ const setupFirebaseListeners = () => {
         }
       }
       
-      // ✅ Update crash detection status
-      if (typeof liveData.crashDetected !== 'undefined') {
+      // ✅ Update crash detection status (Also detect severe real-time tilt >= 40° or impact >= 3.0g directly from liveData.mpu6050!)
+      const mpuObj = liveData.mpu6050;
+      const liveRollDeg = mpuObj ? Math.abs(Number(mpuObj.roll || 0)) : 0;
+      const livePitchDeg = mpuObj ? Math.abs(Number(mpuObj.pitch || 0)) : 0;
+      const liveLeanDeg = mpuObj ? Math.max(Number(mpuObj.leanAngle || 0), liveRollDeg, livePitchDeg) : 0;
+      const liveTotalAccel = mpuObj ? Number(mpuObj.totalAccel || 9.8) : 9.8;
+      const isLiveSevereTiltOrImpact = Boolean(
+        !isInitialLiveCrashCheck &&
+        mpuObj &&
+        liveTotalAccel >= 3.5 &&
+        (liveLeanDeg >= 45.0 || (Boolean(liveData.engineRunning) && liveLeanDeg >= 40.0) || (liveTotalAccel / 9.80665) >= 3.0)
+      );
+
+      if (typeof liveData.crashDetected !== 'undefined' || isLiveSevereTiltOrImpact) {
         const wasCrash = sensorData.value.crashDetected;
-        const incomingCrash = Boolean(liveData.crashDetected);
+        const incomingCrash = Boolean(liveData.crashDetected) || isLiveSevereTiltOrImpact;
 
         // Sanity check: is vehicle upright and is this reading stale from before app opened?
         const mpu = liveData.mpu6050;
         const isUpright = mpu ? (Math.abs(mpu.roll || 0) < 30 && Math.abs(mpu.pitch || 0) < 30 && (mpu.totalAccel || 9.8) < 15) : true;
         const liveTimestamp = Number(liveData.timestamp || 0);
-        const isOldSession = liveTimestamp > 0 && liveTimestamp < appStartTime.value - 5000;
+        // Only treat liveTimestamp as real wall-clock epoch if NTP synced (> 1750000000000); never reject fallback monotonic timestamps!
+        const isOldSession = isInitialLiveCrashCheck && liveTimestamp > 1750000000000 && liveTimestamp < appStartTime.value - 15000;
 
         if (isInitialLiveCrashCheck) {
           isInitialLiveCrashCheck = false;
@@ -1764,13 +1778,14 @@ const setupFirebaseListeners = () => {
         sensorData.value.crashDetected = incomingCrash;
         console.log('[CRASH] Status updated:', incomingCrash ? 'DETECTED' : 'CLEAR');
 
-        if (incomingCrash && !wasCrash && !isOldSession) {
+        if (incomingCrash && (!wasCrash || crashDisplayStatus.value === 'Stable') && !isOldSession) {
           // Double check that it's not a zero-accel sensor glitch (0.00g and 0 roll)
           if (mpu && mpu.totalAccel < 3.0 && Math.abs(mpu.roll || 0) < 5.0 && Math.abs(mpu.pitch || 0) < 5.0) {
             console.warn('[CRASH] Ignored false crash triggered by zero-accel sensor read');
             sensorData.value.crashDetected = false;
             return;
           }
+          lastUiCrashTriggerTime.value = Date.now();
           crashDisplayStatus.value = 'Alerting';
           crashDisplayMessage.value = 'Crash Detected!';
           const impactVal = liveData.mpu6050?.totalAccel ? (liveData.mpu6050.totalAccel / 9.81).toFixed(1) + ' g' : 'Severe';
@@ -1804,7 +1819,7 @@ const setupFirebaseListeners = () => {
           addAlert('crash', '🚨 CRASH DETECTED!', `Impact: ${impactVal} | Lean: ${leanVal} | Location: ${liveCrashEvent.location}`);
           flashCrashMessage();
           playSound('crash');
-        } else if (!incomingCrash && (wasCrash || crashDisplayStatus.value === 'Alerting')) {
+        } else if (!incomingCrash && (wasCrash || crashDisplayStatus.value === 'Alerting') && (Date.now() - lastUiCrashTriggerTime.value >= 15000)) {
           if (crashInterval) {
             clearInterval(crashInterval);
             crashInterval = null;
@@ -2789,8 +2804,8 @@ const initializeCrashListener = () => {
       );
     }
 
-    // If historical (older than session start or during initial load), only store quietly for map, NEVER alert!
-    const isHistorical = (!initialCrashLoadDone) || (eventTime > 0 && eventTime < sessionStartTime - 10000);
+    // If historical (during initial pre-indexing or real NTP epoch older than session start), only store quietly for map
+    const isHistorical = (!initialCrashLoadDone) || (eventTime > 1750000000000 && eventTime < sessionStartTime - 15000);
 
     if (isHistorical) {
       seenCrashKeys.add(key);
@@ -2808,7 +2823,9 @@ const initializeCrashListener = () => {
     // Keep only the latest crash marker on the map
     crashEvents.value = [crashEvent];
 
-    // Update crash status card
+    // Update crash status card & hold for at least 15s
+    lastUiCrashTriggerTime.value = Date.now();
+    sensorData.value.crashDetected = true;
     crashDisplayStatus.value = 'Alerting';
     crashDisplayMessage.value = 'Crash Detected!';
 
@@ -3373,8 +3390,8 @@ const setupArduinoAlertsListener = () => {
 
     const alertTimestamp = Number(data.timestamp || 0);
 
-    // Skip pre-existing records from before dashboard opened
-    if (alertTimestamp > 0 && alertTimestamp < sessionStartTime - 10000) {
+    // Skip pre-existing records from before dashboard opened (only compare real NTP epochs > 1750000000000)
+    if (alertTimestamp > 1750000000000 && alertTimestamp < sessionStartTime - 15000) {
       seenAlertKeys.add(key);
       return;
     }
@@ -3402,8 +3419,11 @@ const setupArduinoAlertsListener = () => {
 
     // Update crash status card if it's a crash alert
     if (type === 'crash') {
+      lastUiCrashTriggerTime.value = Date.now();
+      sensorData.value.crashDetected = true;
       crashDisplayStatus.value = 'Alerting';
       crashDisplayMessage.value = 'Crash Detected!';
+      flashCrashMessage();
     }
 
     // Update alcohol & drowsiness alertness cards if it's an alcohol alert

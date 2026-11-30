@@ -211,10 +211,10 @@ unsigned long lastTheftAlert = 0;
 const unsigned long THEFT_ALERT_COOLDOWN = 30000; // 30 seconds between SMS/Firebase alerts
 bool theftAlertSent = false;
 int theftDetectionCount = 0;
-int THEFT_DETECTION_REQUIRED = 3;                 // Filter: 3 pulses required within window (catches any real tap/movement, filters single glitch)
-const unsigned long VIBRATION_DEBOUNCE = 35;       // 35ms debounce between pulses
+int THEFT_DETECTION_REQUIRED = 3;                 // Filter: 3 distinct movement pulses required within window
+const unsigned long VIBRATION_DEBOUNCE = 60;       // 60ms debounce between pulses
 const unsigned long VIBRATION_WINDOW_MS = 2500;    // 2.5-second moving window to accumulate pulses
-const unsigned long SIREN_SETTLE_MS = 2500;        // 2.5s quiet time after buzzer stops to prevent acoustic re-trigger
+const unsigned long SIREN_SETTLE_MS = 6000;        // 6.0s quiet time after buzzer/HTTP silence command to prevent EMI & acoustic re-trigger
 unsigned long lastSirenStopTime = 0;              // Timestamp when buzzer last stopped
 unsigned long vibrationWindowStart = 0;
 unsigned long lastVibrationTime = 0;
@@ -228,9 +228,10 @@ volatile int isrPulseCount = 0;
 volatile unsigned long lastIsrPulseMicros = 0;
 
 void IRAM_ATTR onVibration() {
+  if (sirenActive) return; // Ignore buzzer's own mechanical/electrical vibrations while siren is active
   unsigned long nowUs = micros();
-  // Filter high-frequency contact bounce / electrical noise (< 25ms apart) so 1 micro-glitch never counts as 3+ pulses
-  if (nowUs - lastIsrPulseMicros >= 25000UL) {
+  // Filter high-frequency WiFi TX EMI & contact bounce (< 55ms apart) so electrical noise never counts as multiple pulses
+  if (nowUs - lastIsrPulseMicros >= 55000UL) {
     isrPulseCount++;
     lastIsrPulseMicros = nowUs;
   }
@@ -509,7 +510,8 @@ void setup() {
   pinMode(relayPin, OUTPUT);
   pinMode(buzzerPin, OUTPUT);
   pinMode(lightIndicatorPin, OUTPUT);
-  pinMode(vibrationSensorPin, INPUT_PULLUP);
+  // SW-420 module has an onboard LM393 comparator (active-HIGH on vibration, LOW at rest)
+  pinMode(vibrationSensorPin, INPUT);
 
   // Set initial pin states
   digitalWrite(relayPin, RELAY_ENGINE_OFF);  // Relay OFF (ignition cut)
@@ -529,8 +531,8 @@ void setup() {
   );
   Serial.println("[SETUP] ✓ Background Siren Task started on Core 0");
 
-  // Hardware interrupt for vibration sensor
-  attachInterrupt(digitalPinToInterrupt(vibrationSensorPin), onVibration, CHANGE);
+  // Hardware interrupt for vibration sensor (RISING catches LOW->HIGH vibration transitions without double-counting)
+  attachInterrupt(digitalPinToInterrupt(vibrationSensorPin), onVibration, RISING);
 
   // Startup beep — confirms buzzer is working
   tone(buzzerPin, 1200, 150); delay(200);
@@ -592,24 +594,54 @@ void loop() {
     consecutiveVibrations = 0;
   }
 
+  // Track physical micro-motion on MPU6050 to cross-verify SW-420 vibration pulses and reject WiFi EMI / floating pin noise
+  static float baselineParkAccel = 9.80;
+  static float baselineParkRoll  = 0.0;
+  static float baselineParkPitch = 0.0;
+  static unsigned long lastPhysicalMotionTime = 0;
+  if (MPU6050_ENABLED) {
+    float accelDelta = abs(currentTotalAccel - baselineParkAccel);
+    float tiltDelta  = abs(currentRoll - baselineParkRoll) + abs(currentPitch - baselineParkPitch);
+    // Any tap, bump, or movement of the motorcycle shifts accel by >= 0.18 m/s² or tilt by >= 0.35°
+    if (accelDelta >= 0.18 || tiltDelta >= 0.35) {
+      lastPhysicalMotionTime = now;
+    }
+    // Slowly adapt parked baseline
+    baselineParkAccel = baselineParkAccel * 0.92 + currentTotalAccel * 0.08;
+    baselineParkRoll  = baselineParkRoll  * 0.92 + currentRoll  * 0.08;
+    baselineParkPitch = baselineParkPitch * 0.92 + currentPitch * 0.08;
+  }
+  bool hasPhysicalMotion = (!MPU6050_ENABLED) || (now - lastPhysicalMotionTime <= 2500);
+
   // Active ONLY when:
   // 1. Engine is STOPPED
   // 2. Anti-theft is ARMED
   // 3. Siren is NOT sounding & settle period has elapsed
   if (!engineRunning && antiTheftArmed) {
     if (sirenSuppressed) {
-      // Discard any pulses caused by buzzer sound vibration or acoustic settling
+      // Discard any pulses caused by buzzer sound vibration, acoustic settling, or HTTP command clear
       newPulses = 0;
       consecutiveVibrations = 0;
+      noInterrupts();
+      isrPulseCount = 0;
+      interrupts();
     } else if (newPulses > 0) {
-      if (consecutiveVibrations == 0) {
-        vibrationWindowStart = now;
-      }
-      consecutiveVibrations += newPulses;
-      lastVibrationTime = now;
+      // If MPU6050 confirms the board hasn't moved even a fraction of a degree (0.0° lean change, 0.00g shake),
+      // cap single-burst EMI spikes to at most 1 pulse per loop and require physical motion confirmation!
+      if (!hasPhysicalMotion) {
+        newPulses = 0;
+        consecutiveVibrations = 0;
+      } else {
+        if (newPulses > 2) newPulses = 2; // Cap single-loop burst
+        if (consecutiveVibrations == 0) {
+          vibrationWindowStart = now;
+        }
+        consecutiveVibrations += newPulses;
+        lastVibrationTime = now;
 
-      Serial.printf("[ANTI-THEFT] 🔔 Movement detected: +%d pulse(s) | Window total: %d/%d (window: %lu ms)\r\n",
-                    newPulses, consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart);
+        Serial.printf("[ANTI-THEFT] 🔔 Movement detected: +%d pulse(s) | Window total: %d/%d (window: %lu ms)\r\n",
+                      newPulses, consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart);
+      }
 
       if (consecutiveVibrations >= THEFT_DETECTION_REQUIRED) {
         Serial.printf("\r\n🚨🚨🚨 [ANTI-THEFT] THEFT DETECTED (%d pulses on GPIO %d)! SOUNDING BUZZER & DISPATCHING GSM SMS... 🚨🚨🚨\r\n",
@@ -628,6 +660,7 @@ void loop() {
           Serial.printf("[ANTI-THEFT] Alert cooldown active (%lu s remaining)\r\n",
                         (THEFT_ALERT_COOLDOWN - (now - lastTheftAlert)) / 1000);
         }
+      }
       }
     }
   } else if (!engineRunning && !antiTheftArmed && newPulses > 0) {
@@ -990,12 +1023,12 @@ void loop() {
       }
     }
 
-    // Auto-restore when vehicle is upright and stable
-    if (crashDetected && MPU6050_ENABLED) {
+    // Auto-restore when vehicle is upright and stable (keep crashDetected latched for at least 15s so dashboard always displays the Crash Alert!)
+    if (crashDetected && MPU6050_ENABLED && (millis() - lastCrashTime >= 15000)) {
       bool isUpright = (currentLeanAngle < 25.0 && currentTotalAccel >= 6.0 && currentTotalAccel <= 14.0);
       if (isUpright) {
         consecutiveUprightCount++;
-        if (consecutiveUprightCount >= 3) { // 3 consecutive upright readings (150ms)
+        if (consecutiveUprightCount >= 10) { // 10 consecutive upright readings (500ms) after 15s latch
           crashDetected = false;
           consecutiveUprightCount = 0;
           consecutiveTiltCrashCount = 0;
@@ -1624,8 +1657,8 @@ void triggerCrashShutdown(float impact, float roll) {
   
   Serial.printf("🚨 Relay GPIO %d = %d (OFF - Ignition Cut)\r\n", relayPin, digitalRead(relayPin));
   
-  sendCrashToFirebase(impact, roll);
-  sendLiveToFirebase(); // Send real-time state immediately so dashboard alerts instantly
+  sendLiveToFirebase(); // 1. Update /live FIRST so dashboard Vehicle Status card turns RED in <100ms!
+  sendCrashToFirebase(impact, roll); // 2. Log detailed crash record to /crashes and /alerts
   
   // ✅ SMS alert to all emergency contacts
   String location = "Location unavailable";
@@ -2178,8 +2211,12 @@ void checkDashboardButton() {
       stopSiren();
       consecutiveVibrations = 0;
       lastTheftAlert = millis();    // Refresh cooldown
-      lastSirenStopTime = millis(); // Start acoustic settle window
       clearDashboardButton();
+      // Reset settle timer & flush any ISR pulses generated during the HTTP PATCH call
+      lastSirenStopTime = millis();
+      noInterrupts();
+      isrPulseCount = 0;
+      interrupts();
     }
     else if (hasStopCmd && engineRunning) {
       Serial.println("\r\n🛑 [DASHBOARD] STOP ENGINE COMMAND RECEIVED!");
