@@ -270,315 +270,219 @@
         </div>
       </div>
 
-      <!-- 🛡️ FUTURISTIC COCKPIT HUD: RIDER STATUS & SAFETY TELEMETRY -->
-      <div id="rider-telemetry" class="mb-6 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B2540]/95 via-[#071B30]/95 to-[#061524]/95 border border-[#00B85C]/30 shadow-[0_12px_40px_rgba(0,0,0,0.5)] p-5 sm:p-7 backdrop-blur-xl">
-        <!-- Cyber Ambient Glows -->
-        <div class="absolute -top-24 -left-24 w-72 h-72 rounded-full blur-3xl pointer-events-none opacity-25"
-          :class="riderStatus === 'Active' && alcoholStatus === 'Safe' ? 'bg-[#00B85C]' : 'bg-red-500'"></div>
-        <div class="absolute -bottom-24 -right-24 w-72 h-72 bg-[#7091E6]/15 rounded-full blur-3xl pointer-events-none"></div>
+      <!-- 🛡️ RIDER STATUS & SAFETY TELEMETRY (Symmetrical Banner + 2x2 Equal-Height Telemetry Grid) -->
+      <div id="rider-telemetry" class="mb-6 bg-[#0B2540]/80 border border-white/10 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl">
 
-        <!-- Top HUD Header Bar -->
-        <div class="relative z-10 flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-white/10">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#00B85C]/25 to-[#087A45]/20 border border-[#00B85C]/40 flex items-center justify-center text-[#00B85C] shadow-lg shadow-[#00B85C]/15">
-              <span class="material-icons text-2xl">radar</span>
+        <!-- Section Header -->
+        <div class="flex items-center justify-between gap-2 pb-3.5 mb-4 border-b border-white/10">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-[#00B85C]/15 border border-[#00B85C]/30 flex items-center justify-center text-[#00B85C] flex-shrink-0">
+              <span class="material-icons text-xl">health_and_safety</span>
             </div>
             <div>
-              <div class="flex items-center gap-2">
-                <span class="text-[10px] font-black uppercase tracking-widest text-[#00B85C]">Live Biometric & Vehicle HUD</span>
-                <span class="w-1.5 h-1.5 rounded-full bg-[#00B85C] animate-ping"></span>
-              </div>
-              <h2 class="font-black text-white text-lg sm:text-xl tracking-tight leading-tight">Rider Status & Safety Telemetry</h2>
+              <h2 class="font-black text-white text-sm sm:text-lg tracking-tight leading-tight">Rider Status & Safety Telemetry</h2>
+              <p class="text-[11px] text-slate-400 hidden sm:block">Real-time rider readiness, speed, alcohol detection, drowsiness alertness, and vehicle stability</p>
             </div>
           </div>
 
-          <!-- Live Engine & Anti-Theft Pill Badges -->
-          <div class="flex flex-wrap items-center gap-2">
-            <div
+          <span
+            :class="[
+              'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border flex-shrink-0',
+              engineRunning
+                ? 'bg-[#00B85C]/20 border-[#00B85C]/50 text-emerald-300'
+                : 'bg-white/5 border-white/15 text-slate-300'
+            ]"
+          >
+            <span class="w-2 h-2 rounded-full" :class="engineRunning ? 'bg-[#00B85C] animate-ping' : 'bg-slate-400'"></span>
+            <span>{{ engineRunning ? 'Engine ON' : 'Engine OFF' }}</span>
+          </span>
+        </div>
+
+        <!-- TOP FULL-WIDTH RIDER STATUS BANNER -->
+        <div
+          :class="[
+            'rounded-2xl p-4 sm:p-5 mb-3.5 border-2 transition-all duration-300',
+            riderStatus === 'Active' && alcoholStatus === 'Safe'
+              ? 'bg-gradient-to-r from-[#00B85C]/20 via-[#0B2540]/90 to-[#061B2B]/90 border-[#00B85C]/60 shadow-[0_0_25px_rgba(0,184,92,0.18)]'
+              : 'bg-gradient-to-r from-red-500/20 via-[#1F1220]/90 to-[#061B2B]/90 border-red-500/45'
+          ]"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div
+                :class="[
+                  'w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border flex-shrink-0 shadow-lg',
+                  riderStatus === 'Active' && alcoholStatus === 'Safe'
+                    ? 'bg-[#00B85C]/25 border-[#00B85C] text-[#00B85C]'
+                    : 'bg-red-500/20 border-red-400/50 text-red-400'
+                ]"
+              >
+                <span class="material-icons text-2xl sm:text-3xl">
+                  {{ riderStatus === 'Active' ? 'sports_motorsports' : 'person' }}
+                </span>
+              </div>
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-white/60">Rider Status</p>
+                <p
+                  :class="[
+                    'text-xl sm:text-2xl font-black tracking-tight leading-tight truncate',
+                    riderStatus === 'Active' && alcoholStatus === 'Safe' ? 'text-[#00B85C]' : 'text-red-400'
+                  ]"
+                >
+                  {{ riderStatus }}
+                </p>
+                <p class="text-xs text-white/75 truncate mt-0.5 font-medium">{{ riderSubtitle }}</p>
+              </div>
+            </div>
+
+            <span
               :class="[
-                'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl text-xs font-extrabold border transition-all',
-                engineRunning
-                  ? 'bg-[#00B85C]/20 border-[#00B85C]/50 text-emerald-300 shadow-[0_0_15px_rgba(0,184,92,0.25)]'
-                  : 'bg-white/5 border-white/15 text-slate-300'
+                'px-3 py-1 rounded-full text-[10px] sm:text-xs font-black uppercase tracking-wider border flex-shrink-0',
+                riderStatus === 'Active' && alcoholStatus === 'Safe'
+                  ? 'bg-[#00B85C]/25 text-emerald-300 border-[#00B85C]/50'
+                  : 'bg-red-500/25 text-red-300 border-red-400/40'
               ]"
             >
-              <span class="material-icons text-sm" :class="engineRunning ? 'text-[#00B85C] animate-spin' : 'text-slate-400'">
-                {{ engineRunning ? 'settings' : 'power_settings_new' }}
-              </span>
-              <span>{{ engineRunning ? 'ENGINE ON' : 'ENGINE OFF' }}</span>
+              {{ riderStatus === 'Active' && alcoholStatus === 'Safe' ? 'Ready' : 'Standby' }}
+            </span>
+          </div>
+
+          <!-- 3 Equal-Width Mini Status Indicators -->
+          <div class="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-white/10 text-center">
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                helmetPaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
+              ]"
+            >
+              🪖 Helmet: {{ helmetPaired ? 'ON' : 'OFF' }}
+            </div>
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                motorcyclePaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
+              ]"
+            >
+              🏍️ Bike: {{ motorcyclePaired ? 'ON' : 'OFF' }}
+            </div>
+            <div
+              :class="[
+                'rounded-xl py-1.5 px-2 border text-[11px] font-bold truncate',
+                alcoholStatus === 'Safe' ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-red-500/25 border-red-400/60 text-red-300 animate-pulse'
+              ]"
+            >
+              🔑 {{ alcoholStatus === 'Safe' ? 'Unlocked' : 'Locked' }}
             </div>
           </div>
         </div>
 
-        <!-- HERO RIDER READINESS BANNER + DIGITAL SPEEDOMETER -->
-        <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
-          <!-- Left (7 cols): Rider Readiness & Biometric Interlock Banner -->
+        <!-- SYMMETRICAL 2x2 GRID (Mobile/Tablet) & 4-COLUMN GRID (Desktop) — ALL 4 CARDS IDENTICAL SIZE -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
+
+          <!-- Card 1: Current Speed -->
           <div
             :class="[
-              'lg:col-span-7 relative overflow-hidden rounded-2xl p-5 border-2 transition-all duration-500 flex flex-col justify-between',
-              riderStatus === 'Active' && alcoholStatus === 'Safe'
-                ? 'bg-gradient-to-r from-[#00B85C]/20 via-[#0B2540]/80 to-[#061B2B]/90 border-[#00B85C]/60 shadow-[0_0_30px_rgba(0,184,92,0.2)]'
-                : 'bg-gradient-to-r from-red-500/20 via-[#1F1220]/90 to-[#0B1728]/90 border-red-500/50 shadow-[0_0_25px_rgba(239,68,68,0.15)]'
-            ]"
-          >
-            <div class="flex items-start justify-between gap-4">
-              <div class="flex items-center gap-4">
-                <!-- Animated Rider Avatar / Helmet Badge -->
-                <div class="relative flex-shrink-0">
-                  <div
-                    v-if="riderStatus === 'Active' && alcoholStatus === 'Safe'"
-                    class="absolute -inset-1 rounded-2xl bg-[#00B85C]/30 animate-pulse blur-sm"
-                  ></div>
-                  <div
-                    :class="[
-                      'relative w-16 h-16 rounded-2xl flex items-center justify-center border-2 shadow-xl',
-                      riderStatus === 'Active' && alcoholStatus === 'Safe'
-                        ? 'bg-[#00B85C]/25 border-[#00B85C] text-[#00B85C]'
-                        : 'bg-red-500/20 border-red-400/60 text-red-400'
-                    ]"
-                  >
-                    <span class="material-icons text-4xl">
-                      {{ riderStatus === 'Active' ? 'sports_motorsports' : 'person_off' }}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div class="flex flex-wrap items-center gap-2 mb-1">
-                    <span class="text-[11px] font-bold uppercase tracking-widest text-white/60">Rider Readiness</span>
-                    <span
-                      :class="[
-                        'px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border',
-                        riderStatus === 'Active' && alcoholStatus === 'Safe'
-                          ? 'bg-[#00B85C]/25 text-emerald-300 border-[#00B85C]/50'
-                          : 'bg-red-500/25 text-red-300 border-red-400/40'
-                      ]"
-                    >
-                      {{ riderStatus === 'Active' && alcoholStatus === 'Safe' ? 'CLEARED TO RIDE' : 'INTERLOCK STANDBY' }}
-                    </span>
-                  </div>
-                  <p
-                    :class="[
-                      'text-2xl sm:text-3xl font-black tracking-tight leading-none',
-                      riderStatus === 'Active' && alcoholStatus === 'Safe' ? 'text-white' : 'text-red-300'
-                    ]"
-                  >
-                    {{ riderStatus === 'Active' ? 'Rider Active' : 'Rider Inactive' }}
-                  </p>
-                  <p class="text-xs sm:text-sm text-white/75 mt-1.5 font-medium">
-                    {{ riderSubtitle }}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <!-- 3 Mini Hardware & Safety Check Pills -->
-            <div class="grid grid-cols-3 gap-2 mt-4 pt-3.5 border-t border-white/10">
-              <div
-                :class="[
-                  'rounded-xl px-3 py-2 border flex items-center gap-2',
-                  helmetPaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
-                ]"
-              >
-                <span class="material-icons text-base">{{ helmetPaired ? 'check_circle' : 'cancel' }}</span>
-                <div class="min-w-0">
-                  <p class="text-[10px] uppercase font-bold opacity-70 leading-none">Helmet</p>
-                  <p class="text-xs font-extrabold truncate mt-0.5">{{ helmetPaired ? 'Worn & On' : 'Offline' }}</p>
-                </div>
-              </div>
-
-              <div
-                :class="[
-                  'rounded-xl px-3 py-2 border flex items-center gap-2',
-                  motorcyclePaired ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'
-                ]"
-              >
-                <span class="material-icons text-base">{{ motorcyclePaired ? 'check_circle' : 'cancel' }}</span>
-                <div class="min-w-0">
-                  <p class="text-[10px] uppercase font-bold opacity-70 leading-none">Bike Unit</p>
-                  <p class="text-xs font-extrabold truncate mt-0.5">{{ motorcyclePaired ? 'Linked' : 'Offline' }}</p>
-                </div>
-              </div>
-
-              <div
-                :class="[
-                  'rounded-xl px-3 py-2 border flex items-center gap-2',
-                  alcoholStatus === 'Safe' ? 'bg-[#00B85C]/15 border-[#00B85C]/40 text-emerald-300' : 'bg-red-500/25 border-red-400/60 text-red-300 animate-pulse'
-                ]"
-              >
-                <span class="material-icons text-base">{{ alcoholStatus === 'Safe' ? 'verified' : 'warning' }}</span>
-                <div class="min-w-0">
-                  <p class="text-[10px] uppercase font-bold opacity-70 leading-none">Ignition</p>
-                  <p class="text-xs font-extrabold truncate mt-0.5">{{ alcoholStatus === 'Safe' ? 'Unlocked' : 'Locked' }}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right (5 cols): Digital Speedometer Cockpit Gauge -->
-          <div
-            :class="[
-              'lg:col-span-5 relative overflow-hidden rounded-2xl p-5 border-2 transition-all duration-500 flex flex-col justify-between',
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               isOverSpeed
-                ? 'bg-gradient-to-br from-red-600/25 to-[#1F0D18]/95 border-red-500/70 animate-pulse'
-                : 'bg-[#061B2B]/90 border-white/15'
+                ? 'bg-red-500/20 border-red-500/70 animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#7091E6]/50'
             ]"
           >
             <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="material-icons text-[#7091E6] text-xl">speed</span>
-                <span class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Live Speedometer</span>
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', isOverSpeed ? 'bg-red-500/25 text-red-400' : 'bg-blue-500/15 text-[#7091E6]']">
+                <span class="material-icons text-xl">speed</span>
               </div>
-              <span
-                :class="[
-                  'px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border',
-                  isOverSpeed
-                    ? 'bg-red-500/30 text-red-200 border-red-400'
-                    : 'bg-blue-500/20 text-blue-300 border-blue-400/30'
-                ]"
-              >
-                {{ isOverSpeed ? 'OVERSPEED!' : `MAX ${speedLimit} KM/H` }}
-              </span>
+              <span :class="['w-2.5 h-2.5 rounded-full', isOverSpeed ? 'bg-red-400 animate-ping' : 'bg-blue-400']"></span>
             </div>
-
-            <div class="my-3 flex items-baseline gap-2">
-              <span
-                :class="[
-                  'text-4xl sm:text-5xl font-black font-mono tracking-tight leading-none',
-                  isOverSpeed ? 'text-red-400' : 'text-white'
-                ]"
-              >
-                {{ currentSpeed.toFixed(1) }}
-              </span>
-              <span class="text-sm font-bold text-slate-400 uppercase">km/h</span>
-            </div>
-
-            <!-- Live Speed Progress Gauge Bar -->
-            <div>
-              <div class="w-full h-2.5 bg-white/10 rounded-full overflow-hidden">
-                <div
-                  class="h-full rounded-full transition-all duration-300"
-                  :class="isOverSpeed ? 'bg-gradient-to-r from-orange-500 to-red-500' : 'bg-gradient-to-r from-[#00B85C] to-[#7091E6]'"
-                  :style="{ width: `${Math.min(100, Math.round((currentSpeed / Math.max(1, speedLimit)) * 100))}%` }"
-                ></div>
-              </div>
-              <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1.5 font-medium">
-                <span>0 km/h</span>
-                <span :class="isOverSpeed ? 'text-red-300 font-bold' : 'text-slate-300'">
-                  {{ isOverSpeed ? 'Reduce speed immediately!' : speedZoneLabel }}
-                </span>
-                <span>{{ speedLimit }} km/h</span>
-              </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Current Speed</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', isOverSpeed ? 'text-red-400' : 'text-white']">
+                {{ currentSpeedText }}
+              </p>
+              <p class="text-[11px] text-white/45 truncate mt-0.5">
+                {{ isOverSpeed ? 'Over speed limit!' : `Limit: ${speedLimit} km/h` }}
+              </p>
             </div>
           </div>
-        </div>
 
-        <!-- BOTTOM ROW: 3 BIOMETRIC & STABILITY TELEMETRY MONITORS (Alcohol + Linked Alertness + Vehicle Stability) -->
-        <div class="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <!-- Monitor 1: MQ-3 Breath Alcohol Telemetry -->
+          <!-- Card 2: Alertness (Linked to Alcohol Detection) -->
           <div
             :class="[
-              'relative overflow-hidden rounded-2xl p-4 sm:p-5 border-2 transition-all duration-300',
-              alcoholStatus !== 'Safe'
-                ? 'bg-red-500/20 border-red-500 shadow-[0_0_25px_rgba(239,68,68,0.3)] animate-pulse'
-                : 'bg-[#061B2B]/85 border-white/10 hover:border-[#00B85C]/40'
-            ]"
-          >
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2.5">
-                <div :class="['w-10 h-10 rounded-xl flex items-center justify-center', alcoholStatus !== 'Safe' ? 'bg-red-500/30 text-red-300' : 'bg-[#00B85C]/15 text-[#00B85C]']">
-                  <span class="material-icons text-xl">local_bar</span>
-                </div>
-                <div>
-                  <p class="text-[10px] font-bold uppercase tracking-wider text-white/50">MQ-3 Breath Sensor</p>
-                  <h3 class="text-sm font-extrabold text-white">Alcohol Detection</h3>
-                </div>
-              </div>
-              <span
-                :class="[
-                  'px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border',
-                  alcoholStatus !== 'Safe'
-                    ? 'bg-red-500 text-white border-red-300'
-                    : 'bg-[#00B85C]/20 text-emerald-300 border-[#00B85C]/40'
-                ]"
-              >
-                {{ alcoholStatus }}
-              </span>
-            </div>
-            <p :class="['text-xs font-semibold leading-relaxed', alcoholStatus !== 'Safe' ? 'text-red-200' : 'text-slate-300']">
-              {{ alcoholSubtitle }}
-            </p>
-          </div>
-
-          <!-- Monitor 2: Drowsiness & Alertness Monitor (Directly Linked to Alcohol Detection) -->
-          <div
-            :class="[
-              'relative overflow-hidden rounded-2xl p-4 sm:p-5 border-2 transition-all duration-300',
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               alertnessStatus !== 'Normal'
-                ? 'bg-amber-500/20 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.3)] animate-pulse'
-                : 'bg-[#061B2B]/85 border-white/10 hover:border-[#00B85C]/40'
+                ? 'bg-amber-500/20 border-amber-400/80 shadow-[0_0_20px_rgba(245,158,11,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
             ]"
           >
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2.5">
-                <div :class="['w-10 h-10 rounded-xl flex items-center justify-center', alertnessStatus !== 'Normal' ? 'bg-amber-500/30 text-amber-300' : 'bg-blue-500/15 text-blue-400']">
-                  <span class="material-icons text-xl">{{ alertnessStatus !== 'Normal' ? 'bedtime' : 'visibility' }}</span>
-                </div>
-                <div>
-                  <p class="text-[10px] font-bold uppercase tracking-wider text-white/50"> Alcohol-Linked Monitor</p>
-                  <h3 class="text-sm font-extrabold text-white">Rider Alertness</h3>
-                </div>
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', alertnessStatus !== 'Normal' ? 'bg-amber-500/25 text-amber-300' : 'bg-white/10 text-[#8697C4]']">
+                <span class="material-icons text-xl">{{ alertnessStatus !== 'Normal' ? 'bedtime' : 'visibility' }}</span>
               </div>
-              <span
-                :class="[
-                  'px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border',
-                  alertnessStatus !== 'Normal'
-                    ? 'bg-amber-500 text-slate-950 border-amber-200'
-                    : 'bg-blue-500/20 text-blue-300 border-blue-400/30'
-                ]"
-              >
-                {{ alertnessStatus }}
-              </span>
+              <span :class="['w-2.5 h-2.5 rounded-full', alertnessStatus === 'Normal' ? 'bg-emerald-400' : 'bg-amber-400 animate-ping']"></span>
             </div>
-            <p :class="['text-xs font-semibold leading-relaxed', alertnessStatus !== 'Normal' ? 'text-amber-200' : 'text-slate-300']">
-              {{ alertnessSubtitle }}
-            </p>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Alertness</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', alertnessStatus !== 'Normal' ? 'text-amber-300' : 'text-white']">
+                {{ alertnessStatus }}
+              </p>
+              <p :class="['text-[11px] truncate mt-0.5', alertnessStatus !== 'Normal' ? 'text-amber-200 font-medium' : 'text-white/45']">
+                {{ alertnessStatus !== 'Normal' ? 'Drowsiness detected!' : 'No drowsiness' }}
+              </p>
+            </div>
           </div>
 
-          <!-- Monitor 3: MPU6050 Vehicle Tilt & Impact Stability -->
+          <!-- Card 3: Alcohol Detection -->
           <div
             :class="[
-              'relative overflow-hidden rounded-2xl p-4 sm:p-5 border-2 transition-all duration-300',
-              crashDisplayStatus !== 'Stable'
-                ? 'bg-red-500/20 border-red-500 shadow-[0_0_25px_rgba(239,68,68,0.3)] animate-pulse'
-                : 'bg-[#061B2B]/85 border-white/10 hover:border-[#00B85C]/40'
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              alcoholStatus !== 'Safe'
+                ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
             ]"
           >
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2.5">
-                <div :class="['w-10 h-10 rounded-xl flex items-center justify-center', crashDisplayStatus !== 'Stable' ? 'bg-red-500/30 text-red-300' : 'bg-emerald-500/15 text-emerald-400']">
-                  <span class="material-icons text-xl">{{ crashDisplayStatus !== 'Stable' ? 'car_crash' : 'explore' }}</span>
-                </div>
-                <div>
-                  <p class="text-[10px] font-bold uppercase tracking-wider text-white/50">MPU6050 Gyroscope</p>
-                  <h3 class="text-sm font-extrabold text-white">Vehicle Stability</h3>
-                </div>
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', alcoholStatus !== 'Safe' ? 'bg-red-500/25 text-red-400' : 'bg-white/10 text-[#7091E6]']">
+                <span class="material-icons text-xl">local_bar</span>
               </div>
-              <span
-                :class="[
-                  'px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border',
-                  crashDisplayStatus !== 'Stable'
-                    ? 'bg-red-500 text-white border-red-300'
-                    : 'bg-[#00B85C]/20 text-emerald-300 border-[#00B85C]/40'
-                ]"
-              >
-                {{ crashDisplayStatus === 'Stable' ? 'Stable' : 'Crash Alert' }}
-              </span>
+              <span :class="['w-2.5 h-2.5 rounded-full', alcoholStatus === 'Safe' ? 'bg-emerald-400' : 'bg-red-400 animate-ping']"></span>
             </div>
-            <p :class="['text-xs font-semibold leading-relaxed', crashDisplayStatus !== 'Stable' ? 'text-red-200' : 'text-slate-300']">
-              {{ crashDisplayMessage }} • {{ crashDisplayStatus === 'Stable' ? 'No impact or tilt violation' : 'Emergency dispatch active' }}
-            </p>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Alcohol</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-red-400' : 'text-white']">
+                {{ alcoholStatus }}
+              </p>
+              <p :class="['text-[11px] truncate mt-0.5', alcoholStatus !== 'Safe' ? 'text-red-200 font-medium' : 'text-white/45']">
+                {{ alcoholStatus !== 'Safe' ? 'Alcohol detected!' : 'No alcohol detected' }}
+              </p>
+            </div>
           </div>
+
+          <!-- Card 4: Vehicle Status -->
+          <div
+            :class="[
+              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              crashDisplayStatus !== 'Stable'
+                ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
+                : 'bg-[#061B2B]/90 border-white/10 hover:border-[#00B85C]/40'
+            ]"
+          >
+            <div class="flex items-center justify-between">
+              <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', crashDisplayStatus !== 'Stable' ? 'bg-red-500/25 text-red-400' : 'bg-emerald-500/15 text-emerald-400']">
+                <span class="material-icons text-xl">{{ crashDisplayStatus !== 'Stable' ? 'car_crash' : 'verified_user' }}</span>
+              </div>
+              <span :class="['w-2.5 h-2.5 rounded-full', crashDisplayStatus === 'Stable' ? 'bg-emerald-400' : 'bg-amber-400 animate-ping']"></span>
+            </div>
+            <div class="mt-2">
+              <p class="text-[11px] font-semibold text-white/55">Vehicle Status</p>
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', crashDisplayStatus !== 'Stable' ? 'text-red-400' : 'text-white']">
+                {{ crashDisplayStatus === 'Stable' ? 'Stable' : 'Crash Alert' }}
+              </p>
+              <p class="text-[11px] text-white/45 truncate mt-0.5">
+                {{ crashDisplayStatus === 'Stable' ? 'No incidents' : 'Alert active!' }}
+              </p>
+            </div>
+          </div>
+
         </div>
       </div>
 
