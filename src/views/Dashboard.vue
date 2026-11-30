@@ -1397,15 +1397,8 @@ const handleOverspeed = (payload) => {
     return;
   }
   
-  playSound(); // Triggers alert sound
-  alerts.value.unshift({
-    type: 'speed',
-    message: '⚡ Speed Limit Exceeded!',
-    details: `Current: ${payload.speed} kph | Limit: ${payload.limit} kph`,
-    time: new Date().toLocaleTimeString(),
-    timestamp: alertTime
-  });
-  if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+  playSound('speed'); // Triggers alert sound
+  addAlert('speed', '⚡ Speed Limit Exceeded!', `Current: ${payload.speed} kph | Limit: ${payload.limit} kph`);
 };
 
 // ✅ DEBUG: Watch for alcohol status changes
@@ -1511,9 +1504,9 @@ const setupFirebaseListeners = () => {
 
     const isRecent = sosData.timestamp && (Date.now() - sosData.timestamp < 30 * 60 * 1000);
     const isNew = sosData.timestamp && (sosData.timestamp >= sessionStartTime);
-    const isActive = sosData.status === 'active';
+    const isActive = sosData.status === 'active' && !sosData.riderAcknowledged;
 
-    if ((isActive || isNew) && isRecent) {
+    if ((isNew || (isActive && Date.now() - sosData.timestamp < 5 * 60 * 1000)) && isRecent) {
       console.log('[SOS] 🆘 Emergency Contact triggered SOS:', sosData);
 
       incomingSosData.value = {
@@ -1532,14 +1525,7 @@ const setupFirebaseListeners = () => {
         }`
       );
 
-      // Browser notification
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('🆘 Emergency Contact SOS', {
-          body: 'Your emergency contact has triggered an SOS alert!',
-          icon: '/vigilert-logo.png',
-          tag: 'sos-alert'
-        });
-      }
+
     }
   });
 
@@ -1621,34 +1607,18 @@ const setupFirebaseListeners = () => {
         }
         
         // Add alcohol alert - only if this is a NEW detection (after app start)
+        const severeThreshold = 2500;
         const alcoholAlertTime = data.timestamp || Date.now();
         const isNewAlcoholAlert = alcoholAlertTime > appStartTime.value && shouldShowAlert(alcoholAlertTime);
         
         if (isNewAlcoholAlert) {
-          // Add severe intoxication alert
           if (sensorValue >= severeThreshold) {
-            alerts.value.unshift({
-              type: 'alcohol',
-              message: '⚠️ SEVERE INTOXICATION - DROWSINESS RISK!',
-              details: `Alcohol level ${sensorValue} indicates high drowsiness risk. DO NOT RIDE!`,
-              time: timestamp
-            });
-            playSound();
+            addAlert('alcohol', '⚠️ SEVERE INTOXICATION - DROWSINESS RISK!', `Alcohol level ${sensorValue} indicates high drowsiness risk. DO NOT RIDE!`);
           }
-          
-          const newAlert = {
-            type: 'alcohol',
-            message: '🚨 Alcohol Detected!',
-            details: `Sensor Value: ${sensorValue} (Threshold: ${threshold})`,
-            time: new Date().toLocaleTimeString()
-          };
-          alerts.value.unshift(newAlert);
-          console.log('[ALERT] ✅ Alcohol alert added:', newAlert);
-          playSound();
-          if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+          addAlert('alcohol', '🚨 Alcohol Detected!', `Sensor Value: ${sensorValue} (Threshold: ${threshold})`);
+          playSound('alcohol');
         } else {
           console.log('[ALERT] Skipping old/dismissed alcohol alert (status persisted from before app start)');
-          // Still update severe intoxication alertness state without adding alert
           if (sensorValue >= severeThreshold) {
             alertnessStatus.value = 'Drowsy';
             alertnessSubtitle.value = `Severe intoxication detected! Value: ${sensorValue}`;
@@ -1835,14 +1805,7 @@ const setupFirebaseListeners = () => {
           crashEvents.value = [liveCrashEvent];
           activeTab.value = 'My Location';
 
-          alerts.value.unshift({
-            type: 'crash',
-            message: '🚨 CRASH DETECTED!',
-            details: `Impact: ${impactVal} | Lean: ${leanVal} | Location: ${liveCrashEvent.location}`,
-            time: new Date().toLocaleTimeString(),
-            timestamp: Date.now()
-          });
-          if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+          addAlert('crash', '🚨 CRASH DETECTED!', `Impact: ${impactVal} | Lean: ${leanVal} | Location: ${liveCrashEvent.location}`);
           flashCrashMessage();
           playSound('crash');
         } else if (!incomingCrash && (wasCrash || crashDisplayStatus.value === 'Alerting')) {
@@ -1890,17 +1853,8 @@ const setupFirebaseListeners = () => {
         // Helmet was just removed!
         console.log('[WARNING] Helmet REMOVED - Triggering alert!');
         
-        alerts.value.unshift({
-          type: 'warning',
-          message: '⚠️ HELMET REMOVED!',
-          details: 'Rider removed helmet during trip. Engine stopped for safety.',
-          time: new Date().toLocaleTimeString()
-        });
-        
-        playSound();
-        
-        // Flash warning on screen
-        if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+        addAlert('warning', '⚠️ HELMET REMOVED!', 'Rider removed helmet during trip. Engine stopped for safety.');
+        playSound('warning');
       }
       
       // ✅ Detect helmet put on
@@ -1945,17 +1899,8 @@ const setupFirebaseListeners = () => {
       
       // ✅ Alert for drowsiness only (alcohol alerts handled by alcoholRef listener)
       if (alertnessStatus.value !== 'Normal') {
-        const newAlert = {
-          type: 'drowsiness',
-          message: '😴 Drowsiness Detected',
-          details: alertnessSubtitle.value,
-          time: new Date().toLocaleTimeString()
-        };
-        alerts.value.unshift(newAlert);
-        console.log('[ALERT] ✅ Drowsiness alert added:', newAlert);
-        console.log('[ALERT] Total alerts:', alerts.value.length);
-        playSound();
-        if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+        addAlert('warning', '😴 Drowsiness Detected', alertnessSubtitle.value);
+        playSound('warning');
       }
     } else {
       console.log('[DEBUG] No helmet status data received');
@@ -2650,14 +2595,9 @@ const confirmAndSendSOS = async () => {
     const lng = location.value?.lng || null;
     const locString = lat && lng ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : 'Location acquired from live stream';
 
-    // 1. Add visual alert to rider's alert list
-    alerts.value.unshift({
-      type: 'danger',
-      message: '🆘 EMERGENCY SOS BROADCASTED',
-      details: `Location: ${locString}`,
-      time: new Date().toLocaleTimeString(),
-      timestamp
-    });
+    // 1. Add visual alert & push notification to rider's alert list
+    addAlert('danger', '🆘 EMERGENCY SOS BROADCASTED', `Location: ${locString}`);
+    playSound('danger');
 
     // 2. Write to Firebase /sos list (so emergency contact dashboard receives it in real-time)
     const sosPushRef = push(dbRef(database, `helmet_public/${userId.value}/sos`));
@@ -2714,6 +2654,7 @@ const acknowledgeIncomingSos = async () => {
   if (incomingSosData.value?.key && userId.value) {
     try {
       await update(dbRef(database, `helmet_public/${userId.value}/sos/${incomingSosData.value.key}`), {
+        status: 'acknowledged',
         riderAcknowledged: true,
         riderAcknowledgedAt: Date.now()
       });
@@ -2871,15 +2812,8 @@ const initializeCrashListener = () => {
     crashDisplayStatus.value = 'Alerting';
     crashDisplayMessage.value = 'Crash Detected!';
 
-    // Add to alerts list
-    alerts.value.unshift({
-      type: 'crash',
-      message: '🚨 CRASH DETECTED!',
-      details: `Impact: ${crashEvent.impactStrength} g | Lean: ${Math.abs(crashEvent.roll).toFixed(1)}° | ${crashEvent.location}`,
-      time: crashEvent.time,
-      timestamp: Date.now()
-    });
-    if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+    // Add to alerts list & trigger mobile push
+    addAlert('crash', '🚨 CRASH DETECTED!', `Impact: ${crashEvent.impactStrength} g | Lean: ${Math.abs(crashEvent.roll).toFixed(1)}° | ${crashEvent.location}`);
 
     // Trigger animation and sound
     flashCrashMessage();
@@ -3384,15 +3318,13 @@ const setupArduinoAlertsListener = () => {
 
     console.log('[ALERTS] ✅ New Arduino alert received:', data.message, '| Type:', type);
 
-    // Add to alerts list
-    alerts.value.unshift({
-      type,
-      message: data.message || 'System Alert',
-      details: data.details || '',
-      time: new Date().toLocaleTimeString(),
-      timestamp: alertTimestamp || Date.now()
-    });
-    if (alerts.value.length > 10) alerts.value = alerts.value.slice(0, 10);
+    // Skip duplicate alert if already handled by sosRef listener
+    if (data.triggeredBy === 'emergency_contact' || (data.message && data.message.includes('TRIGGERED BY RIDER'))) {
+      return;
+    }
+
+    // Add to alerts list & dispatch mobile push notification
+    addAlert(type, data.message || 'System Alert', data.details || '');
 
     // Update crash status card if it's a crash alert
     if (type === 'crash') {

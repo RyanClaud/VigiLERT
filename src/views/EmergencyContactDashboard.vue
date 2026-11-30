@@ -985,31 +985,78 @@ const showSosErrorModal   = ref(false);
 const isSendingSos        = ref(false);
 const activeRiderSos      = ref(null);
 const sosErrorMessage     = ref('');
+const emergencyContactLocation = ref({ lat: null, lng: null });
+
+// Attempt to acquire emergency contact's GPS location for SOS sharing
+const resolveGuardianLocation = () => {
+  return new Promise((resolve) => {
+    if (emergencyContactLocation.value?.lat && emergencyContactLocation.value?.lng) {
+      resolve(emergencyContactLocation.value);
+      return;
+    }
+    if (!navigator.geolocation) {
+      resolve(location.value?.lat ? { lat: location.value.lat, lng: location.value.lng } : null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        emergencyContactLocation.value = coords;
+        resolve(coords);
+      },
+      () => {
+        resolve(location.value?.lat ? { lat: location.value.lat, lng: location.value.lng } : null);
+      },
+      { enableHighAccuracy: true, timeout: 3500, maximumAge: 60000 }
+    );
+  });
+};
 
 const triggerSOS = () => {
   showSosConfirmModal.value = true;
+  resolveGuardianLocation();
 };
 
 const confirmAndSendSOS = async () => {
   isSendingSos.value = true;
   try {
     const timestamp = Date.now();
-    await push(dbRef(database, `helmet_public/${userUID}/sos`), {
+    const guardianCoords = await resolveGuardianLocation();
+    const sosPayload = {
       timestamp,
       triggeredBy: 'emergency_contact',
-      emergencyContactLocation: emergencyContactLocation.value,
+      guardianName: guardianName.value || 'Emergency Contact',
       status: 'active'
-    });
+    };
+    if (guardianCoords && guardianCoords.lat && guardianCoords.lng) {
+      sosPayload.emergencyContactLocation = {
+        lat: Number(guardianCoords.lat),
+        lng: Number(guardianCoords.lng)
+      };
+    }
 
-    alerts.value.unshift({
+    await push(dbRef(database, `helmet_public/${userUID}/sos`), sosPayload);
+
+    // Also push to helmet_public/{uid}/alerts so Rider receives an alert feed entry & push notification
+    await push(dbRef(database, `helmet_public/${userUID}/alerts`), {
       type: 'danger',
-      message: '🚨 SOS Alert Sent to Rider!',
-      details: 'Emergency alert successfully broadcast to rider dashboard.',
-      time: new Date().toLocaleTimeString(),
-      timestamp
+      message: `🆘 SOS FROM ${(guardianName.value || 'EMERGENCY CONTACT').toUpperCase()}!`,
+      details: `${guardianName.value || 'Your emergency contact'} triggered an urgent safety check on you!${
+        sosPayload.emergencyContactLocation
+          ? ` Contact Location: ${sosPayload.emergencyContactLocation.lat.toFixed(5)}, ${sosPayload.emergencyContactLocation.lng.toFixed(5)}`
+          : ''
+      }`,
+      timestamp,
+      triggeredBy: 'emergency_contact',
+      severity: 'critical'
     });
 
-    playAlertSound();
+    addAlert(
+      'danger',
+      '🚨 SOS Alert Sent to Rider!',
+      `Emergency alert successfully broadcast to ${riderName.value}'s dashboard.`
+    );
+
     showSosConfirmModal.value = false;
     showSosSentModal.value = true;
   } catch (err) {
@@ -1021,7 +1068,15 @@ const confirmAndSendSOS = async () => {
   }
 };
 
-const acknowledgeRiderSos = () => {
+const acknowledgeRiderSos = async () => {
+  if (activeRiderSos.value?.key) {
+    try {
+      await update(dbRef(database, `helmet_public/${userUID}/sos/${activeRiderSos.value.key}`), {
+        status: 'acknowledged',
+        acknowledgedAt: Date.now()
+      });
+    } catch {}
+  }
   showRiderSosModal.value = false;
   stopAlertSound();
 };
@@ -1159,10 +1214,10 @@ const setupFirebaseListeners = () => {
 
     const isRecent = sosData.timestamp && (Date.now() - sosData.timestamp < 30 * 60 * 1000);
     const isNew = sosData.timestamp && (sosData.timestamp >= sessionStartTime);
-    const isActive = sosData.status === 'active';
+    const isActive = sosData.status === 'active' && !sosData.acknowledgedAt;
 
     // If SOS was triggered by rider or manual button
-    if ((sosData.triggeredBy === 'rider' || sosData.triggeredBy === 'manual') && (isActive || isNew) && isRecent) {
+    if ((sosData.triggeredBy === 'rider' || sosData.triggeredBy === 'manual') && (isNew || (isActive && Date.now() - sosData.timestamp < 5 * 60 * 1000)) && isRecent) {
       console.log('[SOS] 🚨 RIDER TRIGGERED SOS:', sosData);
       activeRiderSos.value = {
         key,
@@ -1407,6 +1462,9 @@ const setupFirebaseListeners = () => {
     if (!initialAlertLoadDone) { seenAlertKeys.add(key); return; }
     if (seenAlertKeys.has(key)) return;
     seenAlertKeys.add(key);
+
+    // Skip alerts that were triggered by the emergency contact themselves to avoid duplicate self-echo
+    if (a.triggeredBy === 'emergency_contact') return;
 
     addAlert(a.type || 'info', a.message || 'System Alert', a.details || '');
   });
