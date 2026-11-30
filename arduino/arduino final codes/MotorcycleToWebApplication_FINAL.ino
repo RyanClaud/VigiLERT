@@ -463,9 +463,10 @@ void setup() {
   mpu.setGyroRange(MPU6050_RANGE_2000_DEG);
   mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
 
-  // Initialize GPS — must start before GSM to avoid UART conflicts
+  // Initialize GPS — 2048-byte RX buffer prevents NMEA sentence truncation during HTTP calls
+  gpsSerial.setRxBufferSize(2048);
   gpsSerial.begin(9600, SERIAL_8N1, 16, 17);
-  Serial.println("[SETUP] GPS Serial started on RX:16, TX:17");
+  Serial.println("[SETUP] GPS Serial started on RX:16, TX:17 (2048B RX buffer)");
   // Flush any GPS startup garbage
   delay(100);
   while (gpsSerial.available()) gpsSerial.read();
@@ -648,16 +649,18 @@ void loop() {
     } else {
       currentSpeed = 0.0;
     }
-    // Debug GPS status every 10 seconds
+    // Debug GPS status every 5 seconds
     static unsigned long lastGPSDebug = 0;
-    if (millis() - lastGPSDebug >= 10000) {
-      Serial.printf("[GPS] Fix:%s | Sats:%d | Lat:%.6f | Lng:%.6f | Speed:%.1f kph | Chars:%lu\r\n",
-                    gps.location.isValid() ? "YES" : "NO",
+    if (millis() - lastGPSDebug >= 5000) {
+      Serial.printf("[GPS] Fix:%s | Sats:%d | Lat:%.6f | Lng:%.6f | Speed:%.1f kph | Chars:%lu | ChecksumOK:%lu | Fail:%lu\r\n",
+                    gps.location.isValid() ? "YES ✅" : "NO",
                     gps.satellites.isValid() ? (int)gps.satellites.value() : 0,
                     gps.location.isValid() ? gps.location.lat() : 0.0,
                     gps.location.isValid() ? gps.location.lng() : 0.0,
                     currentSpeed,
-                    gps.charsProcessed());
+                    gps.charsProcessed(),
+                    gps.passedChecksum(),
+                    gps.failedChecksum());
       if (gps.charsProcessed() < 10) {
         Serial.println("[GPS] ⚠️ No data from GPS — check wiring on RX:16 TX:17");
       }
@@ -773,6 +776,91 @@ void loop() {
         Serial.println("✅ SENSOR IS FULLY WORKING AND DETECTING MOVEMENT!");
       } else {
         Serial.println("⚠️ NO PULSES DETECTED! Check sensor wiring or adjust the blue potentiometer screw on the SW-420 module.");
+      }
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\r\n");
+    }
+    else if (cmd == "TEST GPS") {
+      Serial.println("\r\n🛰️ TESTING GPS MODULE (RX: GPIO 16, TX: GPIO 17) FOR 5 SECONDS...");
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      unsigned long startChars = gps.charsProcessed();
+      unsigned long tStart = millis();
+      String lineBuf = "";
+      int linesPrinted = 0;
+      while (millis() - tStart < 5000) {
+        while (gpsSerial.available() > 0) {
+          char c = gpsSerial.read();
+          gps.encode(c);
+          if (c == '\n') {
+            lineBuf.trim();
+            if (lineBuf.startsWith("$") && linesPrinted < 8) {
+              Serial.println("  [NMEA] " + lineBuf);
+              linesPrinted++;
+            }
+            lineBuf = "";
+          } else if (c != '\r' && lineBuf.length() < 110) {
+            lineBuf += c;
+          }
+        }
+        delay(5);
+      }
+      unsigned long newChars = gps.charsProcessed() - startChars;
+      Serial.printf("\r\n📊 Chars received in 5s: %lu | Checksum OK: %lu | Fail: %lu\r\n",
+                    newChars, gps.passedChecksum(), gps.failedChecksum());
+      Serial.printf("🛰️ Satellites in view : %d\r\n", gps.satellites.isValid() ? (int)gps.satellites.value() : 0);
+      if (gps.location.isValid()) {
+        Serial.printf("✅ GPS FIX LOCKED! Lat: %.6f, Lng: %.6f\r\n", gps.location.lat(), gps.location.lng());
+      } else if (newChars > 0) {
+        Serial.println("🟡 GPS HARDWARE IS WORKING (receiving NMEA sentences), waiting for satellite lock.");
+        Serial.println("💡 Place the GPS antenna OUTSIDE with a clear view of the sky for 1-2 minutes.");
+      } else {
+        Serial.println("🔴 0 bytes received on GPIO 16! Check GPS VCC, GND, and TX->GPIO 16 wiring.");
+      }
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\r\n");
+    }
+    else if (cmd == "TEST GSM") {
+      Serial.println("\r\n📱 TESTING GSM MODULE (RX: GPIO 4, TX: GPIO 5)...");
+      Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+      int pins[2][2] = { {GSM_RX, GSM_TX}, {GSM_TX, GSM_RX} };
+      bool found = false;
+      for (int p = 0; p < 2 && !found; p++) {
+        Serial.printf("  Trying RX=GPIO %d, TX=GPIO %d @ 9600 baud...\r\n", pins[p][0], pins[p][1]);
+        gsmSerial.end();
+        delay(80);
+        gsmSerial.begin(9600, SERIAL_8N1, pins[p][0], pins[p][1]);
+        delay(200);
+        while (gsmSerial.available()) gsmSerial.read();
+        gsmSerial.println("AT");
+        unsigned long t0 = millis();
+        String r = "";
+        while (millis() - t0 < 1000) {
+          while (gsmSerial.available()) r += (char)gsmSerial.read();
+          if (r.indexOf("OK") != -1) break;
+          delay(10);
+        }
+        if (r.indexOf("OK") != -1) {
+          found = true;
+          gsmReady = true;
+          gsmInitState = GSM_DONE;
+          Serial.printf("  ✅ GSM RESPONDED 'OK' on RX=GPIO %d, TX=GPIO %d!\r\n", pins[p][0], pins[p][1]);
+          gsmSerial.println("AT+CSQ");
+          delay(400);
+          String csq = "";
+          while (gsmSerial.available()) csq += (char)gsmSerial.read();
+          csq.trim();
+          Serial.println("  📶 Signal (AT+CSQ): " + csq);
+          gsmSerial.println("AT+CPIN?");
+          delay(400);
+          String cpin = "";
+          while (gsmSerial.available()) cpin += (char)gsmSerial.read();
+          cpin.trim();
+          Serial.println("  💳 SIM Status (AT+CPIN?): " + cpin);
+        }
+      }
+      if (!found) {
+        gsmSerial.end();
+        gsmSerial.begin(9600, SERIAL_8N1, GSM_RX, GSM_TX);
+        Serial.println("  ❌ No response from GSM on GPIO 4/5.");
+        Serial.println("  💡 Check SIM800L power (3.7V-4.2V 2A), common GND, and TX->GPIO 4 / RX->GPIO 5.");
       }
       Serial.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\r\n");
     }
@@ -1208,6 +1296,7 @@ void tickGSMInit() {
 
   switch (gsmInitState) {
     case GSM_IDLE:
+      if (now < gsmStateTimer) break; // Respect 30s retry cooldown
       Serial.println("[GSM] Starting non-blocking init...");
       while (gsmSerial.available()) gsmSerial.read();  // flush
       gsmAttempt   = 0;
@@ -1223,13 +1312,21 @@ void tickGSMInit() {
       break;
 
     case GSM_AT_SEND:
+      if (gsmAttempt == 7) {
+        // Auto-try swapped RX/TX pins (RX=5, TX=4) in case TX/RX wires are reversed
+        Serial.println("[GSM] Trying swapped pins RX:5, TX:4...");
+        gsmSerial.end();
+        gsmSerial.begin(9600, SERIAL_8N1, GSM_TX, GSM_RX);
+      } else if (gsmAttempt == 14) {
+        // Restore default RX:4, TX:5
+        gsmSerial.end();
+        gsmSerial.begin(9600, SERIAL_8N1, GSM_RX, GSM_TX);
+      }
       if (gsmAttempt >= 15) {
         // Exhausted attempts — wait 30s then retry from scratch
         Serial.println("[GSM] No response after 15 attempts — will retry in 30s");
         gsmInitState  = GSM_IDLE;
-        gsmStateTimer = now + 30000;  // reuse timer as "next retry" time
-        // Hack: set state to IDLE but delay the next trigger
-        // We'll use a separate flag to gate re-entry
+        gsmStateTimer = now + 30000;
         break;
       }
       gsmSerial.println("AT");
@@ -1281,12 +1378,14 @@ void tickGSMInit() {
 // Uses the non-blocking machine but blocks until done or timeout
 void initializeGSM() {
   Serial.println("[GSM] Initializing...");
-  gsmInitState = GSM_IDLE;
-  gsmReady     = false;
-  unsigned long deadline = millis() + 15000;  // 15s max at startup
+  gsmInitState  = GSM_IDLE;
+  gsmStateTimer = 0;
+  gsmReady      = false;
+  unsigned long deadline = millis() + 8000;  // 8s max at startup
   while (!gsmReady && millis() < deadline) {
+    while (gpsSerial.available()) gps.encode(gpsSerial.read()); // Keep draining GPS!
     tickGSMInit();
-    delay(10);  // tiny yield — acceptable only at startup
+    delay(10);
   }
   if (!gsmReady) {
     Serial.println("[GSM] Not ready at startup — will retry in background");
