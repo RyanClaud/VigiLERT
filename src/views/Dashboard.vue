@@ -3017,7 +3017,11 @@ onMounted(() => {
   // ✅ Automatically start/end trip session when engine starts or stops
   watch(engineRunning, (newRunning, oldRunning) => {
     if (newRunning && !oldRunning) {
-      console.log('[ENGINE] Started -> Starting trip session');
+      console.log('[ENGINE] Started -> Starting trip session & clearing any anti-theft banner');
+      if (antiTheftAlert.value.active) {
+        antiTheftAlert.value.active = false;
+        stopSound();
+      }
       startTripSession('engine');
     } else if (!newRunning && oldRunning) {
       console.log('[ENGINE] Stopped -> Ending and saving trip session');
@@ -3388,8 +3392,8 @@ const setupArduinoAlertsListener = () => {
 
     console.log('[ALERTS] ✅ New Arduino alert received:', data.message, '| Type:', type);
 
-    // Skip duplicate alert if already handled by sosRef listener
-    if (data.triggeredBy === 'emergency_contact' || (data.message && data.message.includes('TRIGGERED BY RIDER'))) {
+    // Skip duplicate alert if already handled by sosRef or setupAntiTheftListener
+    if (type === 'theft' || data.triggeredBy === 'emergency_contact' || (data.message && data.message.includes('TRIGGERED BY RIDER'))) {
       return;
     }
 
@@ -3420,27 +3424,53 @@ const setupArduinoAlertsListener = () => {
   console.log('[ALERTS] ✅ Arduino alerts listener active');
 };
 
-// ✅ NEW: Setup anti-theft alert listener
-const lastDismissedTheftTime = ref(0);
+// ✅ NEW: Setup anti-theft alert listener (Pre-indexes existing Firebase keys so old or fallback-timestamped alerts NEVER false-trigger!)
+const lastDismissedTheftTime = ref(Number(localStorage.getItem('vigilert_last_dismissed_theft') || 0));
+let antiTheftListenerUnsub = null;
 
 const setupAntiTheftListener = () => {
   if (!userId.value) return;
   console.log('[ANTI-THEFT] Setting up alert listener...');
-  
-  // Listen for theft alert events (from logTheftToFirebase)
+
+  if (typeof antiTheftListenerUnsub === 'function') {
+    try { antiTheftListenerUnsub(); } catch {}
+    antiTheftListenerUnsub = null;
+  }
+
   const theftAlertsRef = dbRef(database, `helmet_public/${userId.value}/theft_alerts`);
   const seenTheftKeys = new Set();
+  let initialTheftLoadDone = false;
   const sessionStartTime = Date.now();
 
-  onChildAdded(theftAlertsRef, (snapshot) => {
+  // 1. Pre-index ALL existing theft_alerts keys in Firebase before accepting live events!
+  // This guarantees old records (including those with fallback timestamps = 0 or 1746057600000+millis()) never pop up on page load or when motorcycle connects!
+  get(theftAlertsRef)
+    .then((snapshot) => {
+      if (snapshot.exists()) {
+        snapshot.forEach((child) => {
+          seenTheftKeys.add(child.key);
+        });
+      }
+      initialTheftLoadDone = true;
+      console.log('[ANTI-THEFT] Pre-existing theft alerts indexed:', seenTheftKeys.size);
+    })
+    .catch((err) => {
+      console.warn('[ANTI-THEFT] Error pre-indexing theft alerts:', err);
+      initialTheftLoadDone = true;
+    });
+
+  // Safety fallback timer in case get() is slow
+  setTimeout(() => {
+    initialTheftLoadDone = true;
+  }, 3500);
+
+  antiTheftListenerUnsub = onChildAdded(theftAlertsRef, (snapshot) => {
     const key = snapshot.key;
     const alert = snapshot.val();
     if (!alert) return;
 
-    const alertTime = Number(alert.timestamp || alert.alertTime || 0);
-
-    // CRITICAL 1: Skip all historical theft alerts stored prior to this page session
-    if (alertTime > 0 && alertTime < sessionStartTime - 10000) {
+    // CRITICAL 1: Ignore all pre-existing children emitted by onChildAdded during initial snapshot load!
+    if (!initialTheftLoadDone) {
       seenTheftKeys.add(key);
       return;
     }
@@ -3448,19 +3478,25 @@ const setupAntiTheftListener = () => {
     if (seenTheftKeys.has(key)) return;
     seenTheftKeys.add(key);
 
-    // CRITICAL 2: Only trigger if motorcycle hardware is ACTIVELY paired & online!
-    // If the hardware is powered off, never show a false anti-theft alert
-    if (!motorcyclePaired.value) {
-      console.log('[ANTI-THEFT] Skipping theft alert: motorcycle hardware is offline');
+    const alertTime = Number(alert.timestamp || alert.alertTime || 0);
+
+    // CRITICAL 2: If the alert has a real NTP epoch (> 1750000000000), verify it is not from before this session
+    if (alertTime > 1750000000000 && alertTime < sessionStartTime - 10000) {
       return;
     }
 
-    // CRITICAL 3: Skip if user has already dismissed this alert incident
-    if (alertTime > 0 && alertTime <= lastDismissedTheftTime.value) {
+    // CRITICAL 3: Only trigger if motorcycle hardware is ACTIVELY paired, online, and engine is STOPPED!
+    if (!motorcyclePaired.value || engineRunning.value) {
+      console.log('[ANTI-THEFT] Skipping theft alert: motorcycle is offline or engine is currently running');
       return;
     }
 
-    console.log('[ANTI-THEFT] 🚨 Real-time theft alert received from active bike:', alert);
+    // CRITICAL 4: Skip if user dismissed an alert within the last 5 seconds
+    if (Date.now() - lastDismissedTheftTime.value < 5000) {
+      return;
+    }
+
+    console.log('[ANTI-THEFT] 🚨 Real-time theft alert received from active parked bike:', alert);
 
     antiTheftAlert.value = {
       active: true,
@@ -3468,7 +3504,7 @@ const setupAntiTheftListener = () => {
       time: new Date().toLocaleTimeString(),
       level: alert.alertLevel || 1,
       severity: alert.severity || 'high',
-      timestamp: alertTime || Date.now()
+      timestamp: Date.now()
     };
 
     alerts.value.unshift({
@@ -3476,7 +3512,7 @@ const setupAntiTheftListener = () => {
       message: '🚨 Anti-Theft Alert',
       details: antiTheftAlert.value.message,
       time: antiTheftAlert.value.time,
-      timestamp: alertTime || Date.now()
+      timestamp: Date.now()
     });
 
     playSound('theft');
@@ -3487,7 +3523,7 @@ const setupAntiTheftListener = () => {
       title: '🚨 VigiLERT Anti-Theft Alarm!',
       body: antiTheftAlert.value.message,
       type: 'theft',
-      tag: `vigilert-theft-${alertTime || Date.now()}`,
+      tag: `vigilert-theft-${Date.now()}`,
       url: '/dashboard'
     });
   });
@@ -3497,6 +3533,7 @@ const setupAntiTheftListener = () => {
 const dismissAntiTheftAlert = async () => {
   antiTheftAlert.value.active = false;
   lastDismissedTheftTime.value = Date.now();
+  try { localStorage.setItem('vigilert_last_dismissed_theft', String(lastDismissedTheftTime.value)); } catch {}
   stopSound();
   console.log('[ANTI-THEFT] Alert dismissed & muted by user');
 

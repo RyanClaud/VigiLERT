@@ -1441,36 +1441,49 @@ const setupFirebaseListeners = () => {
   });
 
 
-  // -- 6. Anti-theft status -------------------------------------------------
+  // -- 6. Anti-theft status (only after initial snapshot and when motorcycle is online) --
+  let ecAntiTheftStatusInitDone = false;
   onValue(dbRef(database, `${userUID}/antiTheft/status`), snap => {
     const d = snap.val();
-    if (!d || !d.alertActive) return;
+    if (!ecAntiTheftStatusInitDone) {
+      ecAntiTheftStatusInitDone = true;
+      return;
+    }
+    if (!d || !d.alertActive || !motorcyclePaired.value || engineRunning.value) return;
     const ts = d.lastVibration || Date.now();
-    if (ts === antiTheftAlert.value.timestamp) return; // already shown
+    if (ts === antiTheftAlert.value.timestamp) return;
 
     antiTheftAlert.value = {
       active: true,
       message: 'Unauthorized movement detected on the motorcycle!',
-      time: new Date(ts).toLocaleTimeString(),
+      time: new Date().toLocaleTimeString(),
       level: d.alertLevel || 1,
       severity: d.alertLevel >= 3 ? 'high' : d.alertLevel >= 2 ? 'medium' : 'low',
       timestamp: ts
     };
-    addAlert('theft', '?? Anti-Theft Alert!', antiTheftAlert.value.message);
+    addAlert('theft', '🚨 Anti-Theft Alert!', antiTheftAlert.value.message);
   });
 
-  // -- 7. Theft alert events -------------------------------------------------
+  // -- 7. Theft alert events (pre-indexed so historical alerts never trigger on page load) --
   const seenTheftKeys = new Set();
   let initialTheftLoadDone = false;
-  setTimeout(() => { initialTheftLoadDone = true; }, 3000);
+  const ecTheftRef = dbRef(database, `helmet_public/${userUID}/theft_alerts`);
+  get(ecTheftRef).then(snap => {
+    if (snap.exists()) {
+      snap.forEach(c => seenTheftKeys.add(c.key));
+    }
+    initialTheftLoadDone = true;
+  }).catch(() => { initialTheftLoadDone = true; });
+  setTimeout(() => { initialTheftLoadDone = true; }, 3500);
 
-  onChildAdded(dbRef(database, `helmet_public/${userUID}/theft_alerts`), snap => {
+  onChildAdded(ecTheftRef, snap => {
     const key = snap.key;
     const a = snap.val();
     if (!a) return;
     if (!initialTheftLoadDone) { seenTheftKeys.add(key); return; }
     if (seenTheftKeys.has(key)) return;
     seenTheftKeys.add(key);
+    if (!motorcyclePaired.value || engineRunning.value) return;
 
     antiTheftAlert.value = {
       active: true,
@@ -1480,7 +1493,7 @@ const setupFirebaseListeners = () => {
       severity: a.severity || 'high',
       timestamp: Date.now()
     };
-    addAlert('theft', '?? Anti-Theft Alert!', antiTheftAlert.value.message);
+    addAlert('theft', '🚨 Anti-Theft Alert!', antiTheftAlert.value.message);
   });
 
   // -- 8. Arduino /alerts path (crash, alcohol, theft written by Arduino) ----

@@ -225,9 +225,15 @@ int consecutiveVibrations = 0;
 // The SW-420 spring switch generates rapid pulse transitions on movement.
 // The ISR pulse accumulator captures EVERY bounce even during blocking HTTP calls.
 volatile int isrPulseCount = 0;
+volatile unsigned long lastIsrPulseMicros = 0;
 
 void IRAM_ATTR onVibration() {
-  isrPulseCount++;
+  unsigned long nowUs = micros();
+  // Filter high-frequency contact bounce / electrical noise (< 25ms apart) so 1 micro-glitch never counts as 3+ pulses
+  if (nowUs - lastIsrPulseMicros >= 25000UL) {
+    isrPulseCount++;
+    lastIsrPulseMicros = nowUs;
+  }
 }
 
 // ── Non-blocking buzzer state machine ─────────────────────────────────────
@@ -387,6 +393,12 @@ void playConfirmBeep() {
   tone(buzzerPin, 1000); delay(80);
   tone(buzzerPin, 1400); delay(80);
   noTone(buzzerPin);
+  // Prevent the confirmation beep's own acoustic vibration from triggering the SW-420 vibration sensor!
+  lastSirenStopTime = millis();
+  noInterrupts();
+  isrPulseCount = 0;
+  interrupts();
+  consecutiveVibrations = 0;
 }
 
 void playWarningBeep(int count) {
@@ -395,6 +407,11 @@ void playWarningBeep(int count) {
     tone(buzzerPin, freqs[i]); delay(120);
     noTone(buzzerPin);         delay(60);
   }
+  lastSirenStopTime = millis();
+  noInterrupts();
+  isrPulseCount = 0;
+  interrupts();
+  consecutiveVibrations = 0;
 }
 
 // Forward declarations — security system
@@ -1004,12 +1021,15 @@ void loop() {
                     vibrationSensorPin, digitalRead(vibrationSensorPin) ? "HIGH" : "LOW");
     }
 
-    // Step 2: Arm vibration sensor after brief 1.5s settle window
+    // Step 2: Arm vibration sensor after 10s grace period
     if (!antiTheftArmed && (millis() - engineOffTime >= ARM_DELAY)) {
       antiTheftArmed = true;
       theftDetectionCount = 0;
       theftAlertSent = false;
       consecutiveVibrations = 0;
+      noInterrupts();
+      isrPulseCount = 0;
+      interrupts();
       vibrationWindowStart = millis();
       Serial.println("\r\n[ANTI-THEFT] 🛡️ ARMED! Vibration sensor activated (movement triggers buzzer + GSM SMS)...");
       Serial.printf("[ANTI-THEFT] GPIO %d baseline at arm: %s | Filter: %d pulses within %lums\r\n",
