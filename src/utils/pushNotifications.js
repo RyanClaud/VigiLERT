@@ -4,7 +4,7 @@
 // Supports:
 //   1. Native PWA Service Worker Push Notifications (Android & iOS 16.4+ PWA)
 //   2. Persistent User Toggle State (Turn ON / Turn OFF in Settings)
-//   3. Mobile Haptic Vibration Patterns for critical safety events
+//   3. Mobile Haptic Vibration Patterns (guarded by userActivation to prevent Chrome Intervention errors)
 //   4. Firebase Cloud Messaging (FCM) Device Token Registration in RTDB
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -15,6 +15,61 @@ import { ref as dbRef, update } from 'firebase/database';
 const recentPushCache = new Map();
 const PUSH_COOLDOWN_MS = 4000;
 const PUSH_ENABLED_STORAGE_KEY = 'vigilert_mobile_push_enabled';
+
+/**
+ * Safely trigger navigator.vibrate ONLY when the user has interacted with the page.
+ * Prevents Chrome DevTools error:
+ * "[Intervention] Blocked call to navigator.vibrate because user hasn't tapped on the frame yet"
+ */
+function safeVibrate(pattern) {
+  if (typeof window === 'undefined' || !('vibrate' in navigator)) return;
+  try {
+    // Check UserActivation API if available
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      return;
+    }
+    navigator.vibrate(pattern);
+  } catch {
+    // Ignore vibration errors on unsupported devices
+  }
+}
+
+/**
+ * Resolve an active ServiceWorkerRegistration without overwriting the VitePWA Workbox SW.
+ */
+async function getActiveServiceWorkerRegistration() {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+  try {
+    // 1. Check current registration first
+    const existingReg = await navigator.serviceWorker.getRegistration();
+    if (existingReg && existingReg.active) {
+      return existingReg;
+    }
+
+    // 2. If a registration exists and is installing/waiting, wait up to 2.5s for navigator.serviceWorker.ready
+    if (existingReg) {
+      const readyReg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+      ]);
+      if (readyReg && readyReg.active) return readyReg;
+    }
+
+    // 3. Otherwise register /firebase-messaging-sw.js and wait for it to activate
+    const newReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => null);
+    if (newReg && newReg.active) return newReg;
+
+    const readyFallback = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500))
+    ]);
+    return readyFallback && readyFallback.active ? readyFallback : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Check if browser/device supports Web Push Notifications
@@ -84,16 +139,14 @@ export async function togglePushNotifications(targetState, { uid = null, role = 
 
   if (Notification.permission === 'granted') {
     setPushEnabled(true, { uid, role });
-    if ('vibrate' in navigator) {
-      try { navigator.vibrate([100, 50, 100]); } catch {}
-    }
+    safeVibrate([100, 50, 100]);
     await sendMobilePushNotification({
       title: '🛡️ VigiLERT Mobile Alerts Enabled',
       body: role === 'guardian'
         ? 'Mobile push notifications are turned ON for rider safety monitoring.'
         : 'Mobile push notifications are turned ON for crash, anti-theft, alcohol, helmet, and SOS alerts.',
       type: 'success',
-      tag: 'vigilert-push-enabled',
+      tag: 'vigilert-push-enabled-' + Date.now(),
       url: role === 'guardian' && uid ? `/emergency-dashboard/${uid}` : '/dashboard',
       force: true
     });
@@ -126,37 +179,35 @@ export async function requestPushPermission({ uid = null, role = 'rider' } = {})
     }
 
     setPushEnabled(true, { uid, role });
-
-    // Trigger short haptic feedback on mobile
-    if ('vibrate' in navigator) {
-      try { navigator.vibrate([120, 60, 120]); } catch {}
-    }
+    safeVibrate([120, 60, 120]);
 
     // Attempt FCM token registration if firebase/messaging is supported & VAPID key is available
     let fcmToken = null;
     try {
-      const { getMessaging, getToken, isSupported } = await import('firebase/messaging');
-      const supported = await isSupported();
-      if (supported && 'serviceWorker' in navigator) {
-        const swReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-        const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-        if (vapidKey) {
-          const messaging = getMessaging(app);
-          fcmToken = await getToken(messaging, {
-            vapidKey,
-            serviceWorkerRegistration: swReg
-          });
+      const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+      if (vapidKey && 'serviceWorker' in navigator) {
+        const { getMessaging, getToken, isSupported } = await import('firebase/messaging');
+        const supported = await isSupported();
+        if (supported) {
+          const swReg = await getActiveServiceWorkerRegistration();
+          if (swReg) {
+            const messaging = getMessaging(app);
+            fcmToken = await getToken(messaging, {
+              vapidKey,
+              serviceWorkerRegistration: swReg
+            });
 
-          if (fcmToken && uid) {
-            const tokenKey = fcmToken.slice(-24).replace(/[.#$[\]/]/g, '_');
-            const tokenPayload = {
-              token: fcmToken,
-              role,
-              platform: navigator.userAgent,
-              updatedAt: Date.now()
-            };
-            await update(dbRef(database, `users/${uid}/fcmTokens/${tokenKey}`), tokenPayload).catch(() => {});
-            await update(dbRef(database, `helmet_public/${uid}/fcmTokens/${tokenKey}`), tokenPayload).catch(() => {});
+            if (fcmToken && uid) {
+              const tokenKey = fcmToken.slice(-24).replace(/[.#$[\]/]/g, '_');
+              const tokenPayload = {
+                token: fcmToken,
+                role,
+                platform: navigator.userAgent,
+                updatedAt: Date.now()
+              };
+              await update(dbRef(database, `users/${uid}/fcmTokens/${tokenKey}`), tokenPayload).catch(() => {});
+              await update(dbRef(database, `helmet_public/${uid}/fcmTokens/${tokenKey}`), tokenPayload).catch(() => {});
+            }
           }
         }
       }
@@ -171,7 +222,7 @@ export async function requestPushPermission({ uid = null, role = 'rider' } = {})
         ? 'You will now receive instant mobile notifications for rider crash, anti-theft, alcohol, overspeed, and SOS alerts.'
         : 'You will now receive instant mobile notifications for crash, anti-theft, alcohol, helmet, and SOS alerts.',
       type: 'success',
-      tag: 'vigilert-push-welcome',
+      tag: 'vigilert-push-welcome-' + Date.now(),
       url: role === 'guardian' && uid ? `/emergency-dashboard/${uid}` : '/dashboard',
       force: true
     });
@@ -195,8 +246,13 @@ export async function sendMobilePushNotification({
   url = '/dashboard',
   force = false
 } = {}) {
-  // Respect both browser permission AND user's ON/OFF setting toggle
-  if (!isPushEnabled()) {
+  // If browser permission is not granted, cannot show notification
+  if (!isPushSupported() || Notification.permission !== 'granted') {
+    return false;
+  }
+
+  // Respect user's ON/OFF setting toggle (unless force === true and user is enabling/testing)
+  if (!force && !isPushEnabled()) {
     return false;
   }
 
@@ -222,10 +278,8 @@ export async function sendMobilePushNotification({
       ? [250, 100, 250]
       : [150, 60, 150];
 
-  // Trigger mobile device vibration
-  if ('vibrate' in navigator) {
-    try { navigator.vibrate(vibratePattern); } catch {}
-  }
+  // Safely trigger mobile vibration only if user has interacted with the frame
+  safeVibrate(vibratePattern);
 
   const options = {
     body: body || 'Tap to open VigiLERT safety dashboard.',
@@ -243,33 +297,32 @@ export async function sendMobilePushNotification({
     }
   };
 
-  try {
-    // 1. Prefer Service Worker showNotification (Required for Android Chrome & iOS PWA)
-    if ('serviceWorker' in navigator) {
-      let reg = await navigator.serviceWorker.getRegistration();
-      if (!reg) {
-        reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => null);
-      }
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, options);
-        return true;
-      }
+  // 1. Prefer active ServiceWorkerRegistration.showNotification (Required for Android Chrome & iOS PWA)
+  const swReg = await getActiveServiceWorkerRegistration();
+  if (swReg && typeof swReg.showNotification === 'function') {
+    try {
+      await swReg.showNotification(title, options);
+      return true;
+    } catch (swErr) {
+      console.warn('[PUSH] ServiceWorker showNotification failed, falling back to Notification API:', swErr);
     }
+  }
 
-    // 2. Fallback to standard desktop Window Notification constructor
-    const notif = new Notification(title, options);
+  // 2. Fallback to standard Window Notification constructor (Desktop Chrome / Edge / Safari)
+  try {
+    const notif = new Notification(title, {
+      body: options.body,
+      icon: options.icon,
+      tag: options.tag,
+      requireInteraction: options.requireInteraction
+    });
     notif.onclick = () => {
       window.focus();
       notif.close();
     };
     return true;
   } catch (err) {
-    console.warn('[PUSH] Notification dispatch fallback:', err);
-    try {
-      new Notification(title, { body: options.body, icon: options.icon });
-      return true;
-    } catch {
-      return false;
-    }
+    console.warn('[PUSH] Notification fallback failed:', err);
+    return false;
   }
 }

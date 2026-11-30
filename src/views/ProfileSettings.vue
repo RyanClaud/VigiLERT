@@ -381,6 +381,21 @@
               </span>
             </button>
           </div>
+
+          <div v-if="mobilePushEnabled" class="mt-3 flex items-center justify-between gap-3 px-1">
+            <span class="text-xs text-emerald-300 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#00B85C] animate-pulse"></span>
+              Push notifications are active on this device
+            </span>
+            <button
+              type="button"
+              @click="handleSendTestNotification"
+              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-bold text-white transition-all flex items-center gap-1.5"
+            >
+              <span class="material-icons text-sm text-[#00B85C]">notifications</span>
+              <span>Send Test Alert</span>
+            </button>
+          </div>
         </div>
 
         <!-- ======================================================== -->
@@ -625,7 +640,8 @@ import { ref as dbRef, update } from 'firebase/database';
 import {
   getNotificationPermission,
   isPushEnabled,
-  togglePushNotifications
+  togglePushNotifications,
+  sendMobilePushNotification
 } from '../utils/pushNotifications';
 
 const authStore = useAuthStore();
@@ -672,6 +688,22 @@ const handleToggleMobilePush = async () => {
     }
   } finally {
     isTogglingPush.value = false;
+  }
+};
+
+const handleSendTestNotification = async () => {
+  const sent = await sendMobilePushNotification({
+    title: '🚨 VigiLERT Safety Notification Test',
+    body: 'Push notifications are active and working on your device!',
+    type: 'crash',
+    tag: 'vigilert-settings-test-' + Date.now(),
+    url: '/dashboard',
+    force: true
+  });
+  if (sent) {
+    showMessage('success', 'Test push notification dispatched! Check your device notification banner.');
+  } else {
+    showMessage('error', 'Could not display notification. Check that browser notifications are allowed.');
   }
 };
 

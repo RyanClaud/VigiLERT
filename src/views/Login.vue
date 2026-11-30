@@ -553,6 +553,8 @@ const handleLogin = async () => {
       errorMsg.value = 'Invalid email or password. Please try again.';
     } else if (error.code === 'auth/too-many-requests') {
       errorMsg.value = 'Too many failed login attempts. Please reset your password or try again later.';
+    } else if (error.message && error.message.includes('requests-from-referer')) {
+      errorMsg.value = `This domain (${window.location.origin}) is blocked by your Google Cloud API Key restriction. Add "${window.location.origin}/*" (or "https://*.vercel.app/*") to your Browser API Key Website Restrictions in Google Cloud Console.`;
     } else {
       errorMsg.value = error.message || 'Login failed. Please check your connection and try again.';
     }
