@@ -98,7 +98,31 @@
           </div>
 
           <!-- Right: User Profile & Actions -->
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2.5 sm:gap-3">
+
+            <!-- Desktop Engine Start/Stop Quick Button (Since Dashboard Card was removed) -->
+            <button
+              type="button"
+              @click="handleNavEngineToggle"
+              :disabled="navEnginePending"
+              :class="[
+                'hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all duration-300 border shadow-lg',
+                navBotAnim === 'start' ? 'scale-105' : navBotAnim === 'stop' ? 'scale-95' : '',
+                navEnginePending
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-300 cursor-wait'
+                  : navEngineRunning
+                    ? 'bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 border-red-300/50 text-white shadow-red-500/30 animate-pulse'
+                    : (navAlcoholDetected || !navHelmetPaired || !navMotorcyclePaired)
+                      ? 'bg-[#061B2B]/80 border-white/15 text-slate-400 hover:border-white/30'
+                      : 'bg-gradient-to-r from-[#00B85C] to-[#087A45] hover:from-[#00c965] hover:to-[#0a8c4f] border-emerald-300/40 text-white shadow-[#00B85C]/30'
+              ]"
+              :title="navEngineRunning ? 'Stop Motorcycle Engine' : 'Start Motorcycle Engine'"
+            >
+              <span :class="['material-icons text-base', navEnginePending ? 'animate-spin' : (navBotAnim ? 'nav-icon-spin' : '')]">
+                {{ navEnginePending ? 'refresh' : 'power_settings_new' }}
+              </span>
+              <span>{{ navEnginePending ? (navEngineRunning ? 'Stopping...' : 'Starting...') : (navEngineRunning ? 'Stop Engine' : 'Start Engine') }}</span>
+            </button>
             
             <!-- User Profile Chip (Desktop) -->
             <router-link 
@@ -272,12 +296,20 @@
 
       <!-- 3. CENTER: Prominent Raised Engine Control Dock Button -->
       <div class="relative flex flex-col items-center justify-end">
+        <!-- Expanding Shockwave Burst Rings when pressed -->
+        <div v-if="navBotAnim" class="absolute -top-4 w-14 h-14 pointer-events-none flex items-center justify-center z-0">
+          <span v-for="n in 3" :key="n"
+            :class="['nav-engine-ring', navBotAnim === 'start' ? 'nav-engine-ring-start' : 'nav-engine-ring-stop']"
+            :style="{ animationDelay: `${(n - 1) * 0.18}s` }"></span>
+        </div>
+
         <button
           type="button"
           @click="handleNavEngineToggle"
           :disabled="navEnginePending"
           :class="[
             'relative -top-4 w-14 h-14 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-90 border-[3px] shadow-2xl focus:outline-none',
+            navBotAnim === 'start' ? 'nav-btn-punch' : navBotAnim === 'stop' ? 'nav-btn-shake' : '',
             navEnginePending
               ? 'bg-amber-500 border-amber-200 text-white shadow-amber-500/40 cursor-wait'
               : navEngineRunning
@@ -298,7 +330,7 @@
             class="absolute inset-0 rounded-full bg-[#00B85C]/30 animate-ping pointer-events-none"
           ></span>
 
-          <span :class="['material-icons text-2xl relative z-10', navEnginePending ? 'animate-spin' : '']">
+          <span :class="['material-icons text-2xl relative z-10', navEnginePending ? 'animate-spin' : (navBotAnim ? 'nav-icon-spin' : '')]">
             {{ navEnginePending ? 'refresh' : 'power_settings_new' }}
           </span>
         </button>
@@ -378,6 +410,16 @@ const navEnginePending = ref(false);
 const navAlcoholDetected = ref(false);
 const navHelmetPaired = ref(false);
 const navMotorcyclePaired = ref(false);
+const navBotAnim = ref('');
+let navBotAnimTimer = null;
+
+const triggerNavBotAnim = (type) => {
+  if (navBotAnimTimer) clearTimeout(navBotAnimTimer);
+  navBotAnim.value = type;
+  navBotAnimTimer = setTimeout(() => {
+    navBotAnim.value = '';
+  }, 1100);
+};
 
 let navUnsubs = [];
 const clearNavListeners = () => {
@@ -449,48 +491,22 @@ onBeforeUnmount(() => {
 });
 
 const handleNavEngineToggle = async () => {
-  // If Dashboard is currently mounted, delegate directly to Dashboard's toggle handler (so trips, sounds, and cards stay in sync)
+  const isBlockedStart = !navEngineRunning.value && (navAlcoholDetected.value || !navHelmetPaired.value || !navMotorcyclePaired.value);
+  triggerNavBotAnim(isBlockedStart || navEngineRunning.value ? 'stop' : 'start');
+
+  // If Dashboard is currently mounted, delegate directly to Dashboard's toggle handler (so trips, sounds, and modal stay in sync)
   if (typeof window !== 'undefined' && typeof window.__vigilertToggleEngine === 'function') {
     window.__vigilertToggleEngine();
     return;
   }
 
-  // Fallback when tapped from other pages (/trip-history, /emergency-contacts, /profile)
-  const uid = authStore.user?.uid;
-  if (!uid) return;
-
-  if (!navEngineRunning.value) {
-    if (navAlcoholDetected.value) {
-      alert('⚠️ Cannot start engine: Alcohol detected!');
-      return;
+  // If user is on another tab (/emergency-contacts, /trip-history, /profile), navigate to Dashboard and trigger the animated Engine Modal there
+  await router.push('/dashboard');
+  setTimeout(() => {
+    if (typeof window !== 'undefined' && typeof window.__vigilertToggleEngine === 'function') {
+      window.__vigilertToggleEngine();
     }
-    if (!navHelmetPaired.value || !navMotorcyclePaired.value) {
-      router.push('/dashboard#engine');
-      return;
-    }
-  }
-
-  const nextState = !navEngineRunning.value;
-  navEnginePending.value = true;
-  navEngineRunning.value = nextState;
-
-  try {
-    await Promise.all([
-      set(dbRef(database, `${uid}/engineControl/command`), nextState ? 'START' : 'STOP'),
-      set(dbRef(database, `${uid}/engineControl/startButton`), nextState),
-      set(dbRef(database, `${uid}/engineControl/stopButton`), !nextState),
-      set(dbRef(database, `${uid}/engineControl/engineRunning`), nextState),
-      set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), nextState),
-      set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), nextState)
-    ]);
-    setTimeout(() => {
-      navEnginePending.value = false;
-    }, 2500);
-  } catch (err) {
-    console.error('[NAV ENGINE] Toggle error:', err);
-    navEngineRunning.value = !nextState;
-    navEnginePending.value = false;
-  }
+  }, 220);
 };
 
 const toggleMobileMenu = () => {
@@ -571,5 +587,47 @@ router.afterEach(() => {
 .drawer-leave-to {
   opacity: 0;
   transform: translateY(-8px);
+}
+
+/* Center Bottom-Nav Engine Button Press Animations */
+.nav-engine-ring {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  border: 2.5px solid;
+  opacity: 0;
+  animation: nav-ring-burst 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.nav-engine-ring-start { border-color: rgba(0, 184, 92, 0.9); }
+.nav-engine-ring-stop  { border-color: rgba(248, 113, 113, 0.9); }
+
+@keyframes nav-ring-burst {
+  0%   { transform: scale(0.8); opacity: 0.95; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+
+.nav-btn-punch { animation: nav-punch-anim 0.55s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.nav-btn-shake { animation: nav-shake-anim 0.45s ease-out; }
+
+@keyframes nav-punch-anim {
+  0%   { transform: scale(0.85); }
+  50%  { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes nav-shake-anim {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+.nav-icon-spin { animation: nav-rotate-icon 0.7s ease-in-out; }
+@keyframes nav-rotate-icon {
+  0%   { transform: rotate(0deg) scale(1); }
+  50%  { transform: rotate(180deg) scale(1.25); }
+  100% { transform: rotate(360deg) scale(1); }
 }
 </style>
