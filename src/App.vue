@@ -595,30 +595,31 @@ watch(
     let navLiveInitDone = false;
     let navPrevMpuSig = '';
 
-    // 1. Live telemetry & Engine running status (also cross-verifies Motorcycle connection)
+    // 1. Live telemetry & Engine running status (cross-verifies Motorcycle ONLY when real MPU6050 floats change after initial snapshot)
     navUnsubs.push(
       onValue(dbRef(database, `helmet_public/${uid}/live`), (snap) => {
         const live = snap.val();
         if (!live) return;
-        if (live.engineRunning !== null && live.engineRunning !== undefined) {
-          navEngineRunning.value = Boolean(live.engineRunning);
-          navEnginePending.value = false;
-        }
         const mpuSig = live.mpu6050
           ? `${live.mpu6050.accelX}_${live.mpu6050.accelY}_${live.mpu6050.accelZ}_${live.mpu6050.roll}_${live.mpu6050.pitch}`
           : '';
-        const isLiveHardwareChange = navLiveInitDone && mpuSig && mpuSig !== navPrevMpuSig;
-        navPrevMpuSig = mpuSig;
+        const isLiveHardwareChange = navLiveInitDone && Boolean(mpuSig) && mpuSig !== navPrevMpuSig;
+        if (mpuSig) navPrevMpuSig = mpuSig;
         navLiveInitDone = true;
 
-        if (isLiveHardwareChange || Boolean(live.engineRunning)) {
+        if (isLiveHardwareChange) {
           navLastMotorcyclePacket = Date.now();
           navMotorcyclePaired.value = true;
+        }
+        if (live.engineRunning !== null && live.engineRunning !== undefined) {
+          // Only show Stop (Engine Running) on bottom nav button if motorcycle module is actually online!
+          navEngineRunning.value = Boolean(live.engineRunning) && (navMotorcyclePaired.value || navEnginePending.value);
+          navEnginePending.value = false;
         }
       })
     );
 
-    // 2. Alcohol danger status (also cross-verifies Helmet connection)
+    // 2. Alcohol danger status (also cross-verifies Helmet connection after initial snapshot)
     navUnsubs.push(
       onValue(dbRef(database, `helmet_public/${uid}/alcohol/status`), (snap) => {
         const d = snap.val();
@@ -635,7 +636,7 @@ watch(
       })
     );
 
-    // 3. Helmet heartbeat freshness (immune to clock skew)
+    // 3. Helmet heartbeat freshness
     navUnsubs.push(
       onValue(dbRef(database, `helmet_public/${uid}/devices/helmet`), (snap) => {
         const d = snap.val();
@@ -648,9 +649,11 @@ watch(
         const now = Date.now();
         if (!navHelmetInitDone) {
           navHelmetInitDone = true;
-          if (hb > 0 && Math.abs(now - hb) <= 45000) {
+          if (hb > 1700000000000 && Math.abs(now - hb) <= 25000) {
             navLastHelmetPacket = now;
             navHelmetPaired.value = true;
+          } else {
+            navHelmetPaired.value = false;
           }
           return;
         }
@@ -659,22 +662,26 @@ watch(
       })
     );
 
-    // 4. Motorcycle heartbeat freshness (immune to clock skew & timestamp=0)
+    // 4. Motorcycle heartbeat freshness (never assume online just because of stale engineRunning!)
     navUnsubs.push(
       onValue(dbRef(database, `helmet_public/${uid}/devices/motorcycle`), (snap) => {
         const d = snap.val();
         if (!d || d.status !== 'On') {
           navMotorcycleInitDone = true;
-          if (!navEngineRunning.value) navMotorcyclePaired.value = false;
+          navMotorcyclePaired.value = false;
+          if (!navEnginePending.value) navEngineRunning.value = false;
           return;
         }
         const hb = Number(d.timestamp || d.lastHeartbeat || d.uptime || 0);
         const now = Date.now();
         if (!navMotorcycleInitDone) {
           navMotorcycleInitDone = true;
-          if ((hb > 0 && Math.abs(now - hb) <= 45000) || navEngineRunning.value) {
+          if (hb > 1700000000000 && Math.abs(now - hb) <= 25000) {
             navLastMotorcyclePacket = now;
             navMotorcyclePaired.value = true;
+          } else {
+            navMotorcyclePaired.value = false;
+            if (!navEnginePending.value) navEngineRunning.value = false;
           }
           return;
         }
@@ -683,16 +690,17 @@ watch(
       })
     );
 
-    // 5. Periodic 30s local packet timeout check
+    // 5. Periodic 25s local packet timeout check
     const navTimeoutInterval = setInterval(() => {
       const now = Date.now();
-      if (navHelmetPaired.value && navLastHelmetPacket > 0 && now - navLastHelmetPacket > 30000) {
+      if (navHelmetPaired.value && navLastHelmetPacket > 0 && now - navLastHelmetPacket > 25000) {
         navHelmetPaired.value = false;
       }
-      if (navMotorcyclePaired.value && !navEngineRunning.value && navLastMotorcyclePacket > 0 && now - navLastMotorcyclePacket > 30000) {
+      if (navMotorcyclePaired.value && navLastMotorcyclePacket > 0 && now - navLastMotorcyclePacket > 25000) {
         navMotorcyclePaired.value = false;
+        if (!navEnginePending.value) navEngineRunning.value = false;
       }
-    }, 3000);
+    }, 2500);
     navUnsubs.push(() => clearInterval(navTimeoutInterval));
   },
   { immediate: true }

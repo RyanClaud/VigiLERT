@@ -1370,6 +1370,12 @@ watch(alertnessStatus, (newVal, oldVal) => {
 // ✅ NEW: Watch for pairing status changes and update rider status accordingly
 watch([helmetPaired, motorcyclePaired], ([newHelmet, newMotorcycle], [oldHelmet, oldMotorcycle]) => {
   console.log(`🔍 [WATCHER] Pairing changed - Helmet: ${oldHelmet} → ${newHelmet}, Motorcycle: ${oldMotorcycle} → ${newMotorcycle}`);
+
+  // If Motorcycle module disconnects or is offline, the physical engine relay cannot be active -> reset stale Engine ON state
+  if (!newMotorcycle && !enginePending.value && (engineRunning.value || sensorData.value.engineRunning)) {
+    engineRunning.value = false;
+    sensorData.value.engineRunning = false;
+  }
   
   // Update rider status based on pairing
   const bothDevicesOn = newHelmet && newMotorcycle;
@@ -1620,20 +1626,21 @@ const setupFirebaseListeners = () => {
     const data = snapshot.val();
     if (data?.live) {
       const liveData = data.live;
+      // Only compare raw MPU6050 accelerometer/tilt floats so phone GPS updates never trigger a false hardware signature change!
       const mpuSig = liveData.mpu6050
-        ? `${liveData.mpu6050.accelX}_${liveData.mpu6050.accelY}_${liveData.mpu6050.accelZ}_${liveData.mpu6050.roll}_${liveData.mpu6050.pitch}_${liveData.timestamp || ''}`
-        : `${liveData.timestamp || ''}`;
-      const isHardwareTelemetryChange = !isInitialLiveSnapshot && (mpuSig !== previousLiveMpuSignature || Boolean(liveData.engineRunning));
-      previousLiveMpuSignature = mpuSig;
+        ? `${liveData.mpu6050.accelX}_${liveData.mpu6050.accelY}_${liveData.mpu6050.accelZ}_${liveData.mpu6050.roll}_${liveData.mpu6050.pitch}`
+        : '';
+      const isHardwareTelemetryChange = !isInitialLiveSnapshot && Boolean(mpuSig) && (mpuSig !== previousLiveMpuSignature);
+      if (mpuSig) previousLiveMpuSignature = mpuSig;
       isInitialLiveSnapshot = false;
 
-      // ✅ Cross-verify Motorcycle connection from live MPU6050 / Relay telemetry stream (updates every 250ms from ESP32)
-      if (isHardwareTelemetryChange || Boolean(liveData.engineRunning)) {
+      // ✅ Cross-verify Motorcycle connection ONLY when real MPU6050 hardware telemetry actively changes after initial load!
+      if (isHardwareTelemetryChange) {
         lastMotorcycleUpdate.value = Date.now();
         if (!motorcyclePaired.value) {
           motorcyclePaired.value = true;
           motorcycleRawConnected.value = true;
-          console.log('[MOTORCYCLE] Live hardware telemetry stream active -> marked as CONNECTED');
+          console.log('[MOTORCYCLE] Live MPU6050 hardware stream active -> marked as CONNECTED');
         }
       }
       const rawLat = Number(liveData.locationLat);
@@ -1710,10 +1717,11 @@ const setupFirebaseListeners = () => {
         gsmConnected.value = signalValue > 0;
       }
       
-      // ✅ Update engine status (relay state)
+      // ✅ Update engine status (relay state) — only show RUNNING if motorcycle module is actually online!
       if (typeof liveData.engineRunning !== 'undefined') {
-        sensorData.value.engineRunning = liveData.engineRunning;
-        console.log('[ENGINE] Status updated:', liveData.engineRunning ? 'RUNNING' : 'STOPPED');
+        const effectiveRunning = Boolean(liveData.engineRunning) && (motorcyclePaired.value || enginePending.value);
+        sensorData.value.engineRunning = effectiveRunning;
+        console.log('[ENGINE] Status updated:', effectiveRunning ? 'RUNNING' : 'STOPPED');
       }
 
       // ✅ Sync alcohol & drowsiness alertness from live telemetry if flagged by motorcycle module
@@ -2867,7 +2875,7 @@ const setupDeviceListeners = () => {
       helmetInitialLoadDone = true;
       previousHelmetHeartbeat = hbTime;
       // On initial page load snapshot, check if timestamp is within 45s (if NTP synced)
-      const isFreshInitial = hbTime > 0 && Math.abs(now - hbTime) <= 45000;
+      const isFreshInitial = hbTime > 1700000000000 && Math.abs(now - hbTime) <= 25000;
       if (isFreshInitial) {
         lastHelmetUpdate.value = now;
         helmetPaired.value = true;
@@ -2898,7 +2906,7 @@ const setupDeviceListeners = () => {
 
     if (!data || data.status !== 'On') {
       motorcycleInitialLoadDone = true;
-      if (motorcyclePaired.value && !engineRunning.value) {
+      if (motorcyclePaired.value) {
         console.log('[MOTORCYCLE] Marking as DISCONNECTED (status !== On)');
         motorcyclePaired.value = false;
         motorcycleRawConnected.value = false;
@@ -2912,14 +2920,18 @@ const setupDeviceListeners = () => {
     if (!motorcycleInitialLoadDone) {
       motorcycleInitialLoadDone = true;
       previousMotorcycleHeartbeat = hbTime;
-      const isFreshInitial = (hbTime > 0 && Math.abs(now - hbTime) <= 45000) || Boolean(data.engineRunning) || Boolean(engineRunning.value);
+      // On initial page load, ONLY mark connected immediately if the persisted NTP timestamp is genuinely within 25s of current time.
+      // Otherwise wait 250ms-3s for the next live MPU6050 or heartbeat packet from the ESP32!
+      const isFreshInitial = hbTime > 1700000000000 && Math.abs(now - hbTime) <= 25000;
       if (isFreshInitial) {
         lastMotorcycleUpdate.value = now;
         motorcyclePaired.value = true;
         motorcycleRawConnected.value = true;
         console.log('[MOTORCYCLE] Initial heartbeat fresh -> CONNECTED');
       } else {
-        console.log('[MOTORCYCLE] Initial snapshot persisted; waiting for next live heartbeat or telemetry update...');
+        motorcyclePaired.value = false;
+        motorcycleRawConnected.value = false;
+        console.log('[MOTORCYCLE] Initial snapshot persisted; waiting for live ESP32 packet...');
       }
       return;
     }
@@ -2952,11 +2964,15 @@ const checkDeviceTimeouts = () => {
     helmetRawConnected.value = false;
   }
 
-  // Motorcycle timeout check (30 seconds of complete silence across both heartbeat and live telemetry streams)
-  if (motorcyclePaired.value && timeSinceMotorcycleUpdate > DEVICE_HEARTBEAT_TIMEOUT_MS) {
+  // Motorcycle timeout check (25 seconds of complete silence across both heartbeat and live telemetry streams)
+  if (motorcyclePaired.value && timeSinceMotorcycleUpdate > 25000) {
     console.log(`[MOTORCYCLE] ⚠️ No packets for ${(timeSinceMotorcycleUpdate / 1000).toFixed(1)}s - marking as DISCONNECTED`);
     motorcyclePaired.value = false;
     motorcycleRawConnected.value = false;
+    if (!enginePending.value) {
+      engineRunning.value = false;
+      sensorData.value.engineRunning = false;
+    }
   }
 };
 
@@ -3243,17 +3259,30 @@ const syncEngineStatus = async () => {
 const setupEngineStatusListener = () => {
   console.log('[ENGINE] Setting up engine status listeners...');
   
-  // Listen to engine running state from live
+  // Listen to engine running state from live (gated by active motorcycle connection so stale Firebase flags never show Engine ON when hardware is off)
   const engineRelayRef = dbRef(database, `helmet_public/${userId.value}/live/engineRunning`);
   onValue(engineRelayRef, (snapshot) => {
     const val = snapshot.val();
     if (val !== null && typeof val !== 'undefined') {
-      const isRunning = Boolean(val);
-      if (engineRunning.value !== isRunning) {
-        engineRunning.value = isRunning;
+      const rawRunning = Boolean(val);
+      // Only allow engineRunning = true if motorcycle is connected or user just clicked Start Engine
+      const effectiveRunning = rawRunning && (motorcyclePaired.value || enginePending.value);
+      if (engineRunning.value !== effectiveRunning) {
+        engineRunning.value = effectiveRunning;
         enginePending.value = false;
-        sensorData.value.engineRunning = isRunning;
-        console.log(`[ENGINE] Status updated:`, isRunning ? 'RUNNING' : 'STOPPED');
+        sensorData.value.engineRunning = effectiveRunning;
+        console.log(`[ENGINE] Status updated:`, effectiveRunning ? 'RUNNING' : 'STOPPED');
+      }
+      // If Firebase has a leftover engineRunning=true from an old session when hardware was unplugged, clean it up after 6s if motorcycle stays offline
+      if (rawRunning && !motorcyclePaired.value && !enginePending.value) {
+        setTimeout(() => {
+          if (!motorcyclePaired.value && !enginePending.value && userId.value) {
+            console.log('[ENGINE] Auto-clearing stale engineRunning=true in Firebase (motorcycle hardware is offline)');
+            set(dbRef(database, `helmet_public/${userId.value}/live/engineRunning`), false).catch(() => {});
+            set(dbRef(database, `${userId.value}/engineControl/engineRunning`), false).catch(() => {});
+            set(dbRef(database, `${userId.value}/engineControl/command`), 'STOP').catch(() => {});
+          }
+        }, 6000);
       }
     }
   });

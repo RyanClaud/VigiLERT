@@ -1172,30 +1172,54 @@ const addAlert = (type, message, details = '') => {
 const setupFirebaseListeners = () => {
 
   // -- 1. Helmet heartbeat --------------------------------------------------
+  let ecHelmetInitDone = false;
   onValue(dbRef(database, `helmet_public/${userUID}/devices/helmet`), snap => {
     const d = snap.val();
-    if (d && d.status === 'On') {
-      lastHelmetUpdate.value = Date.now();
-      if (!helmetPaired.value) { helmetPaired.value = true; }
-      if (helmetDisconnectTimer) { clearTimeout(helmetDisconnectTimer); helmetDisconnectTimer = null; }
-    } else if (helmetPaired.value) {
-      if (helmetDisconnectTimer) clearTimeout(helmetDisconnectTimer);
-      helmetDisconnectTimer = setTimeout(() => { helmetPaired.value = false; }, DISCONNECT_TIMEOUT);
+    if (!d || d.status !== 'On') {
+      ecHelmetInitDone = true;
+      helmetPaired.value = false;
+      return;
     }
+    const hb = Number(d.timestamp || d.lastHeartbeat || 0);
+    if (!ecHelmetInitDone) {
+      ecHelmetInitDone = true;
+      if (hb > 1700000000000 && Math.abs(Date.now() - hb) <= 25000) {
+        lastHelmetUpdate.value = Date.now();
+        helmetPaired.value = true;
+      } else {
+        helmetPaired.value = false;
+      }
+      return;
+    }
+    lastHelmetUpdate.value = Date.now();
+    helmetPaired.value = true;
   });
 
   // -- 2. Motorcycle heartbeat ----------------------------------------------
+  let ecMotoInitDone = false;
   onValue(dbRef(database, `helmet_public/${userUID}/devices/motorcycle`), snap => {
     const d = snap.val();
-    if (d && d.status === 'On') {
-      lastMotorcycleUpdate.value = Date.now();
-      if (!motorcyclePaired.value) { motorcyclePaired.value = true; }
-      if (motorcycleDisconnectTimer) { clearTimeout(motorcycleDisconnectTimer); motorcycleDisconnectTimer = null; }
-      if (d.gps?.satellites !== undefined) satelliteCount.value = d.gps.satellites;
-    } else if (motorcyclePaired.value) {
-      if (motorcycleDisconnectTimer) clearTimeout(motorcycleDisconnectTimer);
-      motorcycleDisconnectTimer = setTimeout(() => { motorcyclePaired.value = false; }, DISCONNECT_TIMEOUT);
+    if (!d || d.status !== 'On') {
+      ecMotoInitDone = true;
+      motorcyclePaired.value = false;
+      engineRunning.value = false;
+      return;
     }
+    const hb = Number(d.timestamp || d.lastHeartbeat || 0);
+    if (d.gps?.satellites !== undefined) satelliteCount.value = d.gps.satellites;
+    if (!ecMotoInitDone) {
+      ecMotoInitDone = true;
+      if (hb > 1700000000000 && Math.abs(Date.now() - hb) <= 25000) {
+        lastMotorcycleUpdate.value = Date.now();
+        motorcyclePaired.value = true;
+      } else {
+        motorcyclePaired.value = false;
+        engineRunning.value = false;
+      }
+      return;
+    }
+    lastMotorcycleUpdate.value = Date.now();
+    motorcyclePaired.value = true;
   });
 
   // -- 6. Rider SOS Real-Time Listener -----------------------------------
@@ -1260,14 +1284,14 @@ const setupFirebaseListeners = () => {
     const d = snap.val();
     if (!d) return;
 
-    engineRunning.value = !!d.engineRunning;
     const mpuSig = d.mpu6050 ? `${d.mpu6050.accelX}_${d.mpu6050.accelY}_${d.mpu6050.accelZ}_${d.mpu6050.roll}` : '';
-    if ((ecLiveInitDone && mpuSig && mpuSig !== ecPrevMpuSig) || Boolean(d.engineRunning)) {
+    if (ecLiveInitDone && mpuSig && mpuSig !== ecPrevMpuSig) {
       lastMotorcycleUpdate.value = Date.now();
       if (!motorcyclePaired.value) motorcyclePaired.value = true;
     }
-    ecPrevMpuSig = mpuSig;
+    if (mpuSig) ecPrevMpuSig = mpuSig;
     ecLiveInitDone = true;
+    engineRunning.value = Boolean(d.engineRunning) && motorcyclePaired.value;
 
     const rawSpd = Number(d.speed) || 0;
     const spd = (rawSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) ? 0 : rawSpd;

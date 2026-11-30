@@ -785,8 +785,8 @@ function isOnline(ts, status, key) {
   if (status && status !== 'On') return false
   const localSeen = localDeviceSeenAt.value[key] || 0
   if (localSeen > 0 && Date.now() - localSeen <= 30000) return true
-  if (!ts) return false
-  return Math.abs(Date.now() - Number(ts)) < 45000
+  if (!ts || Number(ts) < 1700000000000) return false
+  return Math.abs(Date.now() - Number(ts)) < 25000
 }
 
 let devicesUnsub = null
@@ -839,17 +839,17 @@ function loadDevices() {
     loadingDevices.value = false
   })
 
-  // Also cross-verify Motorcycle via live MPU6050 telemetry stream
+  // Also cross-verify Motorcycle via live MPU6050 telemetry stream (ONLY when real MPU6050 values change after initial load)
   let initLive = false
   liveTelemetryUnsub = onValue(dbRef(database, `helmet_public/${uid}/live`), (snap) => {
     const live = snap.val()
     if (!live) return
     const sig = live.mpu6050 ? `${live.mpu6050.accelX}_${live.mpu6050.accelY}_${live.mpu6050.roll}` : ''
-    if ((initLive && sig && sig !== prevLiveMpuSig) || Boolean(live.engineRunning)) {
+    if (initLive && sig && sig !== prevLiveMpuSig) {
       localDeviceSeenAt.value.motorcycle = Date.now()
       if (latestDevicesSnapshotVal) rebuildDevicesList(latestDevicesSnapshotVal)
     }
-    prevLiveMpuSig = sig
+    if (sig) prevLiveMpuSig = sig
     initLive = true
   })
 
