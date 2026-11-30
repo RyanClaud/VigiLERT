@@ -12,13 +12,14 @@ import 'leaflet/dist/leaflet.css';
 import * as L from 'leaflet';
 window.L = L; 
 
-// PWA Service Worker
+// PWA Service Worker — auto-activate new deployments immediately so mobile/simulator views never serve stale UI
 import { registerSW } from 'virtual:pwa-register';
 
-registerSW({
+const updateSW = registerSW({
   scope: '/',
+  immediate: true,
   onNeedRefresh() {
-    console.log('A new version of the app is available. Please refresh.');
+    updateSW(true);
   },
   onOfflineReady() {
     console.log('The app is ready to work offline.');

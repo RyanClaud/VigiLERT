@@ -369,6 +369,128 @@
       </router-link>
     </nav>
 
+    <!-- ⚡ GLOBAL ENGINE COMMAND POPUP MODAL (Always visible on both Mobile & Desktop views) -->
+    <transition name="engine-modal">
+      <div
+        v-if="navEngineModal.show"
+        class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        @click.self="navEngineModal.show = false"
+      >
+        <div
+          class="engine-modal-card relative overflow-hidden w-full max-w-sm rounded-3xl p-6 sm:p-7 text-center shadow-2xl border-2"
+          :class="navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked'
+            ? 'bg-[#2a0f14] border-red-500/70 shadow-[0_0_50px_rgba(239,68,68,0.45)]'
+            : navEngineModal.action === 'start'
+              ? 'bg-[#0B2540] border-[#00B85C]/80 shadow-[0_0_50px_rgba(0,184,92,0.45)]'
+              : 'bg-[#1c1426] border-rose-400/70 shadow-[0_0_50px_rgba(244,63,94,0.45)]'"
+        >
+          <!-- Expanding Shockwave Burst Rings Inside Modal -->
+          <div class="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden">
+            <span
+              v-for="n in 3"
+              :key="n"
+              :class="[
+                'modal-burst-ring',
+                (navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked' || navEngineModal.action === 'stop')
+                  ? 'modal-burst-ring-stop'
+                  : 'modal-burst-ring-start'
+              ]"
+              :style="{ animationDelay: `${(n - 1) * 0.22}s` }"
+            ></span>
+          </div>
+
+          <div class="relative z-10">
+            <!-- Icon Circle -->
+            <div class="relative mx-auto mb-4 w-20 h-20 flex items-center justify-center">
+              <span
+                v-if="navEngineModal.phase === 'success'"
+                class="absolute inset-0 rounded-full animate-ping opacity-40"
+                :class="navEngineModal.action === 'start' ? 'bg-[#00B85C]' : 'bg-red-400'"
+              ></span>
+              <div
+                class="relative w-20 h-20 rounded-full flex items-center justify-center border-2 shadow-xl"
+                :class="navEngineModal.phase === 'sending'
+                  ? 'bg-amber-500/20 border-amber-400/60'
+                  : (navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked')
+                    ? 'bg-red-500/25 border-red-400/70'
+                    : navEngineModal.action === 'start'
+                      ? 'bg-[#00B85C]/25 border-[#00B85C]'
+                      : 'bg-rose-500/25 border-rose-400'"
+              >
+                <span v-if="navEngineModal.phase === 'sending'" class="material-icons text-4xl text-amber-300 animate-spin">refresh</span>
+                <span v-else-if="navEngineModal.phase === 'blocked'" class="material-icons text-4xl text-red-400 nav-btn-shake">block</span>
+                <span v-else-if="navEngineModal.phase === 'error'" class="material-icons text-4xl text-red-400">error_outline</span>
+                <span
+                  v-else
+                  class="material-icons text-4xl modal-check-pop"
+                  :class="navEngineModal.action === 'start' ? 'text-[#00B85C]' : 'text-rose-400'"
+                >power_settings_new</span>
+              </div>
+            </div>
+
+            <!-- Badge -->
+            <div
+              class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest mb-2 border"
+              :class="(navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked')
+                ? 'bg-red-500/20 text-red-300 border-red-400/30'
+                : navEngineModal.action === 'start'
+                  ? 'bg-[#00B85C]/20 text-emerald-300 border-[#00B85C]/40'
+                  : 'bg-rose-500/20 text-rose-300 border-rose-400/40'"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full animate-pulse"
+                :class="(navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked') ? 'bg-red-400' : navEngineModal.action === 'start' ? 'bg-[#00B85C]' : 'bg-rose-400'"
+              ></span>
+              <span>
+                {{ navEngineModal.phase === 'sending' ? 'Transmitting Signal' : navEngineModal.phase === 'blocked' ? 'Safety Interlock Active' : 'Command Executed' }}
+              </span>
+            </div>
+
+            <!-- Title -->
+            <h3 class="text-xl font-black text-white mb-1.5">
+              {{ navEngineModal.phase === 'sending'
+                ? (navEngineModal.action === 'start' ? 'Starting Engine...' : 'Stopping Engine...')
+                : navEngineModal.phase === 'blocked'
+                  ? 'Engine Start Blocked'
+                  : navEngineModal.phase === 'error'
+                    ? 'Command Failed'
+                    : navEngineModal.action === 'start'
+                      ? 'Engine Started!'
+                      : 'Engine Stopped!' }}
+            </h3>
+
+            <!-- Description -->
+            <p class="text-xs sm:text-sm text-white/80 mb-5 leading-relaxed">
+              {{ navEngineModal.customMessage
+                ? navEngineModal.customMessage
+                : navEngineModal.phase === 'sending'
+                  ? 'Sending ignition relay command to your motorcycle module...'
+                  : navEngineModal.phase === 'error'
+                    ? 'Could not reach Firebase. Please check your internet connection and try again.'
+                    : navEngineModal.action === 'start'
+                      ? 'START command delivered! Motorcycle ignition relay (GPIO 13) is now ON and live trip tracking is active.'
+                      : 'STOP command delivered! Motorcycle ignition is cut off and Anti-Theft protection will arm in 10 seconds.' }}
+            </p>
+
+            <!-- Action Button -->
+            <button
+              v-if="navEngineModal.phase !== 'sending'"
+              type="button"
+              @click="navEngineModal.show = false"
+              class="w-full py-3 rounded-xl font-bold text-sm transition-all shadow-lg"
+              :class="(navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked')
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : navEngineModal.action === 'start'
+                  ? 'bg-gradient-to-r from-[#00B85C] to-[#087A45] hover:from-[#00c965] hover:to-[#0a8c4f] text-white'
+                  : 'bg-white/15 hover:bg-white/25 text-white'"
+            >
+              {{ (navEngineModal.phase === 'error' || navEngineModal.phase === 'blocked') ? 'Understood' : 'OK' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
     <!-- Bottom Footer Status Bar (Desktop/Tablet Only — hidden on mobile to eliminate clutter above mobile navigation) -->
     <footer class="hidden sm:block relative z-10 w-full border-t border-white/5 bg-[#061B2B]/90 backdrop-blur-md py-3 px-4 sm:px-6 lg:px-8 text-xs text-slate-400 mt-auto pb-3">
       <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
@@ -411,7 +533,14 @@ const navAlcoholDetected = ref(false);
 const navHelmetPaired = ref(false);
 const navMotorcyclePaired = ref(false);
 const navBotAnim = ref('');
+const navEngineModal = ref({
+  show: false,
+  action: 'start',
+  phase: 'sending',
+  customMessage: ''
+});
 let navBotAnimTimer = null;
+let navModalTimer = null;
 
 const triggerNavBotAnim = (type) => {
   if (navBotAnimTimer) clearTimeout(navBotAnimTimer);
@@ -420,6 +549,24 @@ const triggerNavBotAnim = (type) => {
     navBotAnim.value = '';
   }, 1100);
 };
+
+// Expose global modal controller so Dashboard.vue and App.vue share the exact same top-level modal
+if (typeof window !== 'undefined') {
+  window.__vigilertShowEngineModal = (opts = {}) => {
+    if (navModalTimer) clearTimeout(navModalTimer);
+    navEngineModal.value = {
+      show: opts.show !== false,
+      action: opts.action || 'start',
+      phase: opts.phase || 'sending',
+      customMessage: opts.customMessage || ''
+    };
+    if (opts.autoCloseMs) {
+      navModalTimer = setTimeout(() => {
+        navEngineModal.value.show = false;
+      }, opts.autoCloseMs);
+    }
+  };
+}
 
 let navUnsubs = [];
 const clearNavListeners = () => {
@@ -494,19 +641,91 @@ const handleNavEngineToggle = async () => {
   const isBlockedStart = !navEngineRunning.value && (navAlcoholDetected.value || !navHelmetPaired.value || !navMotorcyclePaired.value);
   triggerNavBotAnim(isBlockedStart || navEngineRunning.value ? 'stop' : 'start');
 
-  // If Dashboard is currently mounted, delegate directly to Dashboard's toggle handler (so trips, sounds, and modal stay in sync)
+  // 1. If Dashboard is currently active and registered its toggle handler, delegate directly (it calls window.__vigilertShowEngineModal)
   if (typeof window !== 'undefined' && typeof window.__vigilertToggleEngine === 'function') {
     window.__vigilertToggleEngine();
     return;
   }
 
-  // If user is on another tab (/emergency-contacts, /trip-history, /profile), navigate to Dashboard and trigger the animated Engine Modal there
-  await router.push('/dashboard');
-  setTimeout(() => {
-    if (typeof window !== 'undefined' && typeof window.__vigilertToggleEngine === 'function') {
-      window.__vigilertToggleEngine();
+  // 2. Direct standalone execution (works on any mobile screen or tab immediately!)
+  if (navModalTimer) clearTimeout(navModalTimer);
+
+  if (!navEngineRunning.value) {
+    if (navAlcoholDetected.value) {
+      navEngineModal.value = {
+        show: true,
+        action: 'start',
+        phase: 'blocked',
+        customMessage: '⚠️ Alcohol & drowsiness impairment detected on the rider! Engine ignition is locked for your safety.'
+      };
+      return;
     }
-  }, 220);
+    if (!navHelmetPaired.value || !navMotorcyclePaired.value) {
+      const missingMsg = !navHelmetPaired.value && !navMotorcyclePaired.value
+        ? 'Both Smart Helmet and Motorcycle modules are offline. Power on both modules and your hotspot first.'
+        : !navHelmetPaired.value
+          ? 'Smart Helmet module is not connected. Please wear and power on your helmet before starting the engine.'
+          : 'Motorcycle base module is offline. Turn on the motorcycle module power first.';
+      navEngineModal.value = {
+        show: true,
+        action: 'start',
+        phase: 'blocked',
+        customMessage: missingMsg
+      };
+      return;
+    }
+  }
+
+  const uid = authStore.user?.uid || 'DMIARybyNHVhzwAmrx2QQjdpSb13';
+  const nextState = !navEngineRunning.value;
+  navEnginePending.value = true;
+  navEngineRunning.value = nextState;
+
+  navEngineModal.value = {
+    show: true,
+    action: nextState ? 'start' : 'stop',
+    phase: 'sending',
+    customMessage: ''
+  };
+
+  try {
+    const updates = [
+      set(dbRef(database, `${uid}/engineControl/command`), nextState ? 'START' : 'STOP'),
+      set(dbRef(database, `${uid}/engineControl/startButton`), nextState),
+      set(dbRef(database, `${uid}/engineControl/stopButton`), !nextState),
+      set(dbRef(database, `${uid}/engineControl/engineRunning`), nextState),
+      set(dbRef(database, `helmet_public/${uid}/live/engineRunning`), nextState),
+      set(dbRef(database, `helmet_public/${uid}/devices/motorcycle/engineRunning`), nextState)
+    ];
+    if (nextState) {
+      updates.push(set(dbRef(database, `helmet_public/${uid}/live/crashDetected`), false));
+      updates.push(set(dbRef(database, `${uid}/engineControl/crashDetected`), false));
+    }
+    await Promise.all(updates);
+
+    navEngineModal.value = {
+      show: true,
+      action: nextState ? 'start' : 'stop',
+      phase: 'success',
+      customMessage: ''
+    };
+    navModalTimer = setTimeout(() => {
+      navEngineModal.value.show = false;
+    }, 2600);
+    setTimeout(() => {
+      navEnginePending.value = false;
+    }, 2500);
+  } catch (err) {
+    console.error('[NAV ENGINE] Toggle error:', err);
+    navEngineRunning.value = !nextState;
+    navEnginePending.value = false;
+    navEngineModal.value = {
+      show: true,
+      action: nextState ? 'start' : 'stop',
+      phase: 'error',
+      customMessage: ''
+    };
+  }
 };
 
 const toggleMobileMenu = () => {
@@ -629,5 +848,37 @@ router.afterEach(() => {
   0%   { transform: rotate(0deg) scale(1); }
   50%  { transform: rotate(180deg) scale(1.25); }
   100% { transform: rotate(360deg) scale(1); }
+}
+
+/* Global Engine Command Popup Modal Animations */
+.modal-burst-ring {
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  border-radius: 9999px;
+  border: 3px solid;
+  opacity: 0;
+  animation: modal-ring-expand 1.25s ease-out forwards;
+}
+.modal-burst-ring-start { border-color: rgba(0, 184, 92, 0.85); }
+.modal-burst-ring-stop  { border-color: rgba(248, 113, 113, 0.85); }
+
+@keyframes modal-ring-expand {
+  0%   { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(6.5); opacity: 0; }
+}
+
+.engine-modal-enter-active, .engine-modal-leave-active { transition: opacity 0.25s ease; }
+.engine-modal-enter-from, .engine-modal-leave-to { opacity: 0; }
+.engine-modal-enter-active .engine-modal-card { animation: engine-modal-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes engine-modal-pop {
+  from { transform: scale(0.8) translateY(20px); opacity: 0; }
+  to   { transform: scale(1) translateY(0); opacity: 1; }
+}
+.modal-check-pop { animation: modal-check-pop-anim 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes modal-check-pop-anim {
+  from { transform: scale(0) rotate(-45deg); }
+  to   { transform: scale(1) rotate(0); }
 }
 </style>
