@@ -341,8 +341,20 @@ void tickSiren() {
   // Handled asynchronously by dedicated FreeRTOS siren task on Core 0
 }
 
-// GSM status
+// GSM status & non-blocking state machine declarations
 bool gsmReady = false;
+enum GsmInitState {
+  GSM_IDLE,
+  GSM_FLUSH,
+  GSM_AT_SEND,
+  GSM_AT_WAIT,
+  GSM_SETUP_ECHO,
+  GSM_SETUP_CMGF,
+  GSM_DONE
+};
+GsmInitState gsmInitState   = GSM_IDLE;
+int          gsmAttempt     = 0;
+unsigned long gsmStateTimer = 0;
 
 // Firebase paths
 const String crashPath  = "/helmet_public/" + userUID + "/crashes.json?auth=" + firebaseAuth;
@@ -1275,18 +1287,6 @@ void triggerTheftAlert() {
 // ── GSM non-blocking state machine ────────────────────────────────────────
 // Replaces the blocking initializeGSM() with a state machine that advances
 // one step per loop iteration. No delay() — uses millis() for all timing.
-enum GsmInitState {
-  GSM_IDLE,
-  GSM_FLUSH,
-  GSM_AT_SEND,
-  GSM_AT_WAIT,
-  GSM_SETUP_ECHO,
-  GSM_SETUP_CMGF,
-  GSM_DONE
-};
-GsmInitState gsmInitState   = GSM_IDLE;
-int          gsmAttempt     = 0;
-unsigned long gsmStateTimer = 0;
 
 // Call this every loop — advances the state machine one step at a time
 void tickGSMInit() {
