@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen flex flex-col bg-[#061B2B] text-white pb-20">
+  <div id="ec-top" class="min-h-screen flex flex-col bg-[#061B2B] text-white pb-28 sm:pb-12">
 
     <!-- ============================================================== -->
     <!-- TOP GUARDIAN NAVIGATION BAR                                    -->
@@ -125,7 +125,7 @@
       <!-- ============================================================== -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         <!-- KPI 1: Recorded Rides -->
-        <div @click="activeTab = 'Trip History'" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-[#00B85C]/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+        <div @click="navigateEcTab('Trip History')" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-[#00B85C]/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
           <div class="flex items-center gap-3.5 mb-2">
             <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00B85C]/20 border border-[#00B85C]/40 flex items-center justify-center text-[#00B85C] flex-shrink-0 group-hover:scale-110 transition-transform">
               <span class="material-icons text-xl sm:text-2xl">two_wheeler</span>
@@ -144,7 +144,7 @@
         </div>
 
         <!-- KPI 2: Active Alerts -->
-        <div @click="activeTab = 'Recent Alerts'" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-red-500/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
+        <div @click="navigateEcTab('Recent Alerts')" class="cursor-pointer relative overflow-hidden bg-[#0B2540]/75 hover:bg-[#0B2540]/95 border border-white/10 hover:border-red-500/40 backdrop-blur-md rounded-2xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:scale-[1.02] group">
           <div class="flex items-center gap-3.5 mb-2">
             <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400 flex-shrink-0 group-hover:scale-110 transition-transform">
               <span class="material-icons text-xl sm:text-2xl" :class="alerts.length ? 'animate-pulse' : ''">warning</span>
@@ -565,10 +565,11 @@
       </div>
 
       <!-- ===== 4 NAVIGATION TABS (Rider Location, Trip History, Speed Data, Recent Alerts) ===== -->
-      <div class="mb-4 relative z-10">
+      <div id="ec-tabs-section" ref="ecTabsSectionRef" class="mb-4 relative z-10 scroll-mt-20">
         <div class="bg-[#0B2540]/80 backdrop-blur-md rounded-2xl p-1.5 border border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           <button v-for="tab in ['Rider Location', 'Trip History', 'Speed Data', 'Recent Alerts']" :key="tab"
-            @click="activeTab = tab"
+            type="button"
+            @click="selectEcTab(tab)"
             :class="['px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-300 flex items-center justify-center gap-1.5',
               activeTab === tab
                 ? 'bg-[#00B85C] text-white shadow-lg shadow-[#00B85C]/30'
@@ -588,7 +589,7 @@
       </div>
 
       <!-- TAB 1: RIDER LOCATION -->
-      <div v-show="activeTab === 'Rider Location'" class="bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-2xl p-4 sm:p-6 md:p-8 mb-6 border border-white/10">
+      <div v-show="activeTab === 'Rider Location'" class="relative isolate z-0 bg-[#0B2540]/75 backdrop-blur-md rounded-2xl shadow-2xl p-4 sm:p-6 md:p-8 mb-6 border border-white/10">
         <h3 class="text-lg font-bold text-white mb-5 flex items-center gap-2">
           <span class="material-icons text-[#00B85C]">location_on</span>
           <span>Rider Live Location Monitoring</span>
@@ -610,7 +611,7 @@
       </div>
 
       <!-- TAB 2: FULL INTERACTIVE TRIP HISTORY (With FROM/TO Map Pins & Date Filters) -->
-      <div v-show="activeTab === 'Trip History'" class="mb-6">
+      <div v-show="activeTab === 'Trip History'" class="relative isolate z-0 mb-6">
         <TripHistory :user-id="userUID" :read-only="true" />
       </div>
 
@@ -754,7 +755,7 @@
                 {{ recentTrips.length }}
               </span>
             </h3>
-            <button @click="activeTab = 'Trip History'"
+            <button type="button" @click="navigateEcTab('Trip History')"
               class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00B85C]/15 hover:bg-[#00B85C]/25 border border-[#00B85C]/40 text-emerald-300 text-xs font-bold transition-all">
               <span class="material-icons text-sm">map</span>
               <span>Open Full Trip History & Map Pins</span>
@@ -786,7 +787,7 @@
                   </p>
                 </div>
                 <div class="flex sm:flex-col gap-2">
-                  <button @click="activeTab = 'Trip History'"
+                  <button type="button" @click="navigateEcTab('Trip History')"
                     class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#00B85C]/20 border border-[#00B85C]/40 text-emerald-300 text-xs font-bold rounded-lg hover:bg-[#00B85C]/30 transition-all">
                     <span class="material-icons text-sm">pin_drop</span>View Map Pins
                   </button>
@@ -873,24 +874,58 @@
 
     </main>
 
-    <!-- Mobile Bottom Navigation Bar for Emergency Contact -->
-    <nav class="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#061B2B]/95 backdrop-blur-xl border-t border-white/10 px-2 py-1.5">
-      <div class="grid grid-cols-4 gap-1 max-w-md mx-auto">
-        <button @click="activeTab = 'Rider Location'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Rider Location' ? 'text-[#00B85C]' : 'text-slate-400']">
+    <!-- Mobile Bottom Navigation Bar for Emergency Contact (z-[1100] above Leaflet maps, scrolls directly to each section) -->
+    <nav class="sm:hidden fixed bottom-0 inset-x-0 z-[1100] bg-[#061B2B]/95 backdrop-blur-xl border-t border-white/15 px-1.5 py-1.5 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]">
+      <div class="grid grid-cols-5 gap-1 max-w-md mx-auto">
+        <button
+          type="button"
+          @click="scrollToEcTop"
+          :class="['flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all active:scale-95', activeMobileNav === 'home' ? 'text-[#00B85C] bg-[#00B85C]/10' : 'text-slate-400 hover:text-white']"
+        >
+          <span class="material-icons text-xl">dashboard</span>
+          <span>Home</span>
+        </button>
+
+        <button
+          type="button"
+          @click="navigateEcTab('Rider Location')"
+          :class="['flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all active:scale-95', activeMobileNav === 'Rider Location' ? 'text-[#00B85C] bg-[#00B85C]/10' : 'text-slate-400 hover:text-white']"
+        >
           <span class="material-icons text-xl">location_on</span>
           <span>Location</span>
         </button>
-        <button @click="activeTab = 'Trip History'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Trip History' ? 'text-[#00B85C]' : 'text-slate-400']">
+
+        <button
+          type="button"
+          @click="navigateEcTab('Trip History')"
+          :class="['relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all active:scale-95', activeMobileNav === 'Trip History' ? 'text-[#00B85C] bg-[#00B85C]/10' : 'text-slate-400 hover:text-white']"
+        >
           <span class="material-icons text-xl">route</span>
           <span>Trips</span>
+          <span v-if="recentTrips.length > 0" class="absolute top-0.5 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#00B85C] text-[9px] font-black text-white flex items-center justify-center">
+            {{ recentTrips.length > 9 ? '9+' : recentTrips.length }}
+          </span>
         </button>
-        <button @click="activeTab = 'Speed Data'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Speed Data' ? 'text-[#00B85C]' : 'text-slate-400']">
+
+        <button
+          type="button"
+          @click="navigateEcTab('Speed Data')"
+          :class="['flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all active:scale-95', activeMobileNav === 'Speed Data' ? 'text-[#00B85C] bg-[#00B85C]/10' : 'text-slate-400 hover:text-white']"
+        >
           <span class="material-icons text-xl">speed</span>
           <span>Speed</span>
         </button>
-        <button @click="activeTab = 'Recent Alerts'" :class="['flex flex-col items-center py-1 rounded-xl text-[10px] font-bold transition-all', activeTab === 'Recent Alerts' ? 'text-[#00B85C]' : 'text-slate-400']">
+
+        <button
+          type="button"
+          @click="navigateEcTab('Recent Alerts')"
+          :class="['relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold transition-all active:scale-95', activeMobileNav === 'Recent Alerts' ? 'text-[#00B85C] bg-[#00B85C]/10' : 'text-slate-400 hover:text-white']"
+        >
           <span class="material-icons text-xl">notifications_active</span>
           <span>Alerts</span>
+          <span v-if="alerts.length > 0" class="absolute top-0.5 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-[9px] font-black text-white flex items-center justify-center animate-pulse">
+            {{ alerts.length > 9 ? '9+' : alerts.length }}
+          </span>
         </button>
       </div>
     </nav>
@@ -1036,7 +1071,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { database } from '../firebase/config';
 import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged, get, remove } from 'firebase/database';
@@ -1095,6 +1130,45 @@ const crashEvents         = ref([]);
 const recentTrips         = ref([]);
 const lastEcCrashTime     = ref(0);
 const activeTab           = ref('Rider Location');
+const activeMobileNav     = ref('home');
+const ecTabsSectionRef    = ref(null);
+
+const scrollToEcTop = () => {
+  activeMobileNav.value = 'home';
+  const topEl = document.getElementById('ec-top');
+  if (topEl && typeof topEl.scrollIntoView === 'function') {
+    topEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+const selectEcTab = (tabName) => {
+  activeTab.value = tabName;
+  activeMobileNav.value = tabName;
+  if (tabName === 'Rider Location') {
+    nextTick(() => {
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+    });
+  }
+};
+
+const navigateEcTab = async (tabName) => {
+  activeTab.value = tabName;
+  activeMobileNav.value = tabName;
+  await nextTick();
+  const targetEl = ecTabsSectionRef.value || document.getElementById('ec-tabs-section');
+  if (targetEl) {
+    if (typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      const topPos = targetEl.getBoundingClientRect().top + window.pageYOffset - 76;
+      window.scrollTo({ top: Math.max(0, topPos), behavior: 'smooth' });
+    }
+  }
+  if (tabName === 'Rider Location') {
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
+  }
+};
 
 const formatEcLatLng = (lat, lng) => {
   const nLat = parseFloat(lat);
