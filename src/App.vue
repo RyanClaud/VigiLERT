@@ -255,7 +255,7 @@
     <!-- Main Application Views Outlet -->
     <main class="relative z-10 flex-1 w-full max-w-7xl mx-auto py-5 sm:py-7 px-3 sm:px-6 lg:px-8 pb-28 sm:pb-7">
       <router-view v-if="!authStore.loading" v-slot="{ Component }">
-        <transition name="page-fade" mode="out-in">
+        <transition :name="pageTransitionName" mode="out-in">
           <component :is="Component" />
         </transition>
       </router-view>
@@ -512,6 +512,14 @@
       </div>
     </footer>
 
+    <!-- Soft Motorcycle Rider Page-Crossing Transition Overlay (Login ↔ Registration) -->
+    <RiderPageTransition
+      :active="riderTransition.active"
+      :direction="riderTransition.direction"
+      :label="riderTransition.label"
+      :run-id="riderTransition.runId"
+    />
+
   </div>
 </template>
 
@@ -522,12 +530,57 @@ import { useAuthStore } from './stores/auth';
 import { database } from './firebase/config';
 import { ref as dbRef, onValue, set } from 'firebase/database';
 import { initAlertAudioUnlock } from './utils/alertAudio';
+import RiderPageTransition from './components/RiderPageTransition.vue';
 
 initAlertAudioUnlock();
 
 const router = useRouter();
 const authStore = useAuthStore();
 const showMobileMenu = ref(false);
+
+// Soft Motorcycle Rider Page-Crossing Transition state (Login ↔ Register / Emergency Login)
+const pageTransitionName = ref('page-fade');
+const riderTransition = ref({
+  active: false,
+  direction: 'forward',
+  label: 'Heading to Registration...',
+  runId: 0
+});
+let riderTransitionTimer = null;
+
+const triggerRiderPageCrossing = (direction, label) => {
+  if (riderTransitionTimer) clearTimeout(riderTransitionTimer);
+  riderTransition.value = {
+    active: true,
+    direction,
+    label,
+    runId: riderTransition.value.runId + 1
+  };
+  riderTransitionTimer = setTimeout(() => {
+    riderTransition.value.active = false;
+  }, 880);
+};
+
+router.beforeEach((to, from) => {
+  const fromPath = from?.path || '';
+  const toPath = to?.path || '';
+
+  if (fromPath === '/login' && toPath === '/register') {
+    pageTransitionName.value = 'page-slide-left';
+    triggerRiderPageCrossing('forward', 'Heading to Registration...');
+  } else if (fromPath === '/register' && toPath === '/login') {
+    pageTransitionName.value = 'page-slide-right';
+    triggerRiderPageCrossing('backward', 'Returning to Sign In...');
+  } else if (fromPath === '/login' && toPath === '/emergency-login') {
+    pageTransitionName.value = 'page-slide-left';
+    triggerRiderPageCrossing('forward', 'Opening Guardian Portal...');
+  } else if (fromPath === '/emergency-login' && toPath === '/login') {
+    pageTransitionName.value = 'page-slide-right';
+    triggerRiderPageCrossing('backward', 'Returning to Rider Sign In...');
+  } else {
+    pageTransitionName.value = 'page-fade';
+  }
+});
 
 // Live Engine Control & Device Pairing state for the center bottom-navigation button
 const navEngineRunning = ref(false);
@@ -856,16 +909,47 @@ router.afterEach(() => {
 
 /* Page transitions */
 .page-fade-enter-active {
-  transition: opacity 0.15s ease-out;
+  transition: opacity 0.18s ease-out;
 }
 
 .page-fade-leave-active {
-  transition: opacity 0.1s ease-in;
+  transition: opacity 0.12s ease-in;
 }
 
 .page-fade-enter-from,
 .page-fade-leave-to {
   opacity: 0;
+}
+
+/* Soft directional glide paired with the Motorcycle Rider crossing animation */
+.page-slide-left-enter-active,
+.page-slide-right-enter-active {
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.page-slide-left-leave-active,
+.page-slide-right-leave-active {
+  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.page-slide-left-enter-from {
+  opacity: 0;
+  transform: translate3d(34px, 0, 0) scale(0.99);
+}
+
+.page-slide-left-leave-to {
+  opacity: 0;
+  transform: translate3d(-34px, 0, 0) scale(0.99);
+}
+
+.page-slide-right-enter-from {
+  opacity: 0;
+  transform: translate3d(-34px, 0, 0) scale(0.99);
+}
+
+.page-slide-right-leave-to {
+  opacity: 0;
+  transform: translate3d(34px, 0, 0) scale(0.99);
 }
 
 /* Mobile drawer animation */
