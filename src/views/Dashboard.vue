@@ -183,41 +183,7 @@
       </div>
     </div>
 
-    <!-- 🚨 ANTI-THEFT ALERT BANNER -->
-    <div v-if="antiTheftAlert.active" 
-         class="mx-3 sm:mx-4 md:mx-8 mb-6 relative overflow-hidden bg-gradient-to-r from-orange-600 via-orange-500 to-orange-600 rounded-2xl shadow-2xl border-4 border-orange-300 animate-pulse">
-      <div class="absolute inset-0 bg-gradient-to-r from-orange-400/20 to-orange-600/20 animate-pulse"></div>
-      <div class="relative p-4 sm:p-6 flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-3 sm:gap-4 text-center sm:text-left">
-        <div class="bg-white/20 p-3 sm:p-4 rounded-full flex-shrink-0 animate-bounce">
-          <span class="material-icons text-4xl sm:text-5xl text-white">security</span>
-        </div>
-        <div class="flex-1 min-w-0">
-          <h3 class="text-xl sm:text-2xl font-bold text-white mb-1 flex items-center justify-center sm:justify-start gap-2">
-            <span class="animate-pulse">🚨</span>
-            ANTI-THEFT ALERT
-            <span class="animate-pulse">🚨</span>
-          </h3>
-          <p class="text-white/95 text-base sm:text-lg font-semibold break-words">
-            {{ antiTheftAlert.message }}
-          </p>
-          <p class="text-white/80 text-xs sm:text-sm mt-1 font-medium">
-            Time: {{ antiTheftAlert.time }} • Alert Level: {{ antiTheftAlert.level }}
-          </p>
-        </div>
-        <div class="flex sm:flex-col flex-wrap justify-center gap-2 w-full sm:w-auto mt-2 sm:mt-0 flex-shrink-0">
-          <div :class="['px-3 py-1.5 rounded-xl text-center', antiTheftAlert.severity === 'high' ? 'bg-red-500/30' : antiTheftAlert.severity === 'medium' ? 'bg-orange-500/30' : 'bg-yellow-500/30']">
-            <p class="text-white text-xs sm:text-sm font-bold">Severity: {{ antiTheftAlert.severity.toUpperCase() }}</p>
-          </div>
-          <button v-if="showStopSoundButton" @click="muteAntiTheftAlarm" class="bg-red-600 hover:bg-red-700 px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-lg">
-            <span class="material-icons text-base">volume_off</span>
-            Mute Alarm
-          </button>
-          <button @click="dismissAntiTheftAlert" class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-bold transition-all">
-            Dismiss
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- Anti-Theft Alert is now presented as a full-screen Popup Modal below -->
 
     <!-- Main Dashboard -->
     <main class="flex-1 px-4 md:px-8 py-6">
@@ -919,6 +885,106 @@
           </div>
         </div>
       </div>
+
+      <!-- ===== 🚨 ANTI-THEFT ALERT POPUP MODAL (Rider Dashboard) ===== -->
+      <transition name="modal-pop">
+        <div v-if="antiTheftAlert.active" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div class="relative w-full max-w-md bg-gradient-to-b from-[#1E140B] via-[#131C2E] to-[#0A1424] border-2 border-orange-500/80 rounded-3xl p-6 shadow-[0_0_50px_rgba(249,115,22,0.45)] text-center overflow-hidden">
+            <!-- Top Accent Bar -->
+            <div class="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-orange-500 via-amber-400 to-red-500"></div>
+            <!-- Ambient Radial Glow -->
+            <div class="absolute -top-20 left-1/2 -translate-x-1/2 w-56 h-56 bg-orange-500/25 rounded-full blur-3xl pointer-events-none"></div>
+
+            <!-- Close Button (Top Right) -->
+            <button
+              type="button"
+              @click="dismissAntiTheftAlert"
+              class="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/70 hover:text-white flex items-center justify-center transition-all"
+              title="Dismiss Alert"
+            >
+              <span class="material-icons text-base">close</span>
+            </button>
+
+            <div class="relative z-10">
+              <!-- Pulsing Security Shield Icon -->
+              <div class="relative w-20 h-20 mx-auto mb-4 flex items-center justify-center">
+                <div class="absolute inset-0 rounded-full bg-orange-500/30 animate-ping"></div>
+                <div class="relative w-20 h-20 rounded-full bg-gradient-to-br from-orange-500 to-red-600 border-2 border-orange-300 flex items-center justify-center shadow-[0_0_25px_rgba(249,115,22,0.6)]">
+                  <span class="material-icons text-4xl text-white animate-bounce">security</span>
+                </div>
+              </div>
+
+              <!-- Status Pill -->
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-300 text-[11px] font-black uppercase tracking-widest mb-2">
+                <span class="w-2 h-2 rounded-full bg-orange-400 animate-ping"></span>
+                <span>Security Breach Detected</span>
+              </div>
+
+              <!-- Title -->
+              <h3 class="text-2xl font-black text-white uppercase tracking-tight mb-1 flex items-center justify-center gap-2">
+                <span>🚨</span>
+                <span>Anti-Theft Alert</span>
+                <span>🚨</span>
+              </h3>
+
+              <!-- Message -->
+              <p class="text-white/90 text-sm sm:text-base font-semibold mb-4">
+                {{ antiTheftAlert.message }}
+              </p>
+
+              <!-- Telemetry Details Box -->
+              <div class="bg-[#061B2B]/90 border border-orange-500/30 rounded-2xl p-3.5 mb-5 text-left space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                    <span class="material-icons text-sm text-orange-400">schedule</span>
+                    Time Detected
+                  </span>
+                  <span class="text-white font-bold font-mono">{{ antiTheftAlert.time }}</span>
+                </div>
+                <div class="flex items-center justify-between border-t border-white/10 pt-2">
+                  <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                    <span class="material-icons text-sm text-red-400">priority_high</span>
+                    Threat Severity
+                  </span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase bg-red-500/25 text-red-300 border border-red-400/40">
+                    {{ antiTheftAlert.severity.toUpperCase() }} • Level {{ antiTheftAlert.level }}
+                  </span>
+                </div>
+                <div v-if="location.lat && location.lng" class="flex items-center justify-between border-t border-white/10 pt-2">
+                  <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                    <span class="material-icons text-sm text-[#00B85C]">place</span>
+                    Bike GPS
+                  </span>
+                  <a :href="`https://www.google.com/maps?q=${location.lat},${location.lng}`" target="_blank" class="text-[#70E34A] hover:underline font-mono font-semibold flex items-center gap-1">
+                    <span>{{ Number(location.lat).toFixed(4) }}, {{ Number(location.lng).toFixed(4) }}</span>
+                    <span class="material-icons text-xs">open_in_new</span>
+                  </a>
+                </div>
+              </div>
+
+              <!-- Action Buttons -->
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  @click="muteAntiTheftAlarm"
+                  class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-700 hover:to-rose-800 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-red-600/30 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span class="material-icons text-base">volume_off</span>
+                  <span>Mute Alarm</span>
+                </button>
+                <button
+                  type="button"
+                  @click="dismissAntiTheftAlert"
+                  class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-orange-500/25 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span class="material-icons text-base">check_circle</span>
+                  <span>Dismiss Alert</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
 
       <!-- ===== INCOMING SOS MODAL (For Rider when Emergency Contact triggers SOS) ===== -->
       <div v-if="showIncomingSosModal" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
