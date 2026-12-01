@@ -201,34 +201,7 @@
         </div>
       </div>
 
-      <!-- ===== CRASH ALERT BANNER ===== -->
-      <div v-if="crashDisplayStatus !== 'Stable'"
-        class="mb-6 relative overflow-hidden bg-gradient-to-r from-red-600 via-red-500 to-red-600 rounded-2xl shadow-2xl border-4 border-red-300 animate-pulse">
-        <div class="relative p-5 flex items-center justify-between gap-4">
-          <div class="flex items-center gap-4 flex-1">
-            <div class="bg-white/20 p-3 rounded-full animate-bounce flex-shrink-0">
-              <span class="material-icons text-4xl text-white">warning</span>
-            </div>
-            <div class="flex-1">
-              <h3 class="text-xl font-bold text-white flex items-center gap-2">
-                <span class="material-icons text-white text-2xl">warning</span> CRASH DETECTED
-              </h3>
-              <p class="text-white/90 text-sm mt-1">{{ crashDisplayMessage }} • Check on rider immediately!</p>
-              <a v-if="location.lat && location.lng"
-                :href="`https://www.google.com/maps?q=${location.lat},${location.lng}`" target="_blank"
-                class="inline-flex items-center gap-1 mt-2 bg-white/20 hover:bg-white/30 text-white text-xs px-3 py-1 rounded-lg transition-all border border-white/20">
-                <span class="material-icons text-sm">map</span> View Location
-              </a>
-            </div>
-          </div>
-          <button @click="dismissCrashAlert"
-            class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl text-white text-sm font-bold transition-all flex-shrink-0 border border-white/30 hover:scale-105 active:scale-95">
-            Dismiss
-          </button>
-        </div>
-      </div>
-
-      <!-- Anti-Theft Alert is presented as a full-screen Popup Modal below -->
+      <!-- All critical alerts (Crash, Anti-Theft, Alcohol, Speed, SOS) pop out via AlertPopupModal below -->
 
       <!-- ===== ROW 1: DEVICE PAIRING & EMERGENCY SOS ALERT CARD (Matches Rider Dashboard) ===== -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -392,7 +365,9 @@
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
           <!-- Card 1: Current Speed -->
           <div
+            @click="isOverSpeed && openEcAlertModal({ type: 'speed', message: '⚡ Speed Limit Exceeded!', details: `Rider is going ${currentSpeed.toFixed(0)} km/h — limit is ${speedLimit} km/h`, time: new Date().toLocaleTimeString(), severity: 'warning', timestamp: Date.now() })"
             :class="[
+              isOverSpeed ? 'cursor-pointer hover:scale-[1.03]' : '',
               'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               isOverSpeed
                 ? 'bg-red-500/20 border-red-500/70 animate-pulse'
@@ -418,7 +393,9 @@
 
           <!-- Card 2: Alertness (Linked to Alcohol Detection) -->
           <div
+            @click="alcoholStatus !== 'Safe' && openEcAlertModal({ type: 'alcohol', message: '😴 Drowsiness & Alcohol Impairment!', details: 'Rider alertness is compromised due to alcohol detection. Engine ignition locked.', time: new Date().toLocaleTimeString(), severity: 'high', timestamp: Date.now() })"
             :class="[
+              alcoholStatus !== 'Safe' ? 'cursor-pointer hover:scale-[1.03]' : '',
               'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               alcoholStatus !== 'Safe'
                 ? 'bg-amber-500/20 border-amber-400/80 shadow-[0_0_20px_rgba(245,158,11,0.25)] animate-pulse'
@@ -444,7 +421,9 @@
 
           <!-- Card 3: Alcohol Detection -->
           <div
+            @click="alcoholStatus !== 'Safe' && openEcAlertModal({ type: 'alcohol', message: '🍺 Alcohol Detected on Rider!', details: 'Danger alcohol level detected by smart helmet. Engine ignition locked.', time: new Date().toLocaleTimeString(), severity: 'critical', timestamp: Date.now() })"
             :class="[
+              alcoholStatus !== 'Safe' ? 'cursor-pointer hover:scale-[1.03]' : '',
               'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               alcoholStatus !== 'Safe'
                 ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
@@ -470,7 +449,9 @@
 
           <!-- Card 4: Vehicle Status -->
           <div
+            @click="crashDisplayStatus !== 'Stable' && openEcAlertModal({ type: 'crash', message: '🚨 CRASH DETECTED!', details: crashDisplayMessage || 'Severe impact or tilt detected on the rider motorcycle.', time: new Date().toLocaleTimeString(), severity: 'critical', timestamp: Date.now() })"
             :class="[
+              crashDisplayStatus !== 'Stable' ? 'cursor-pointer hover:scale-[1.03]' : '',
               'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               crashDisplayStatus !== 'Stable'
                 ? 'bg-red-500/20 border-red-500/80 shadow-[0_0_20px_rgba(239,68,68,0.25)] animate-pulse'
@@ -703,7 +684,9 @@
 
         <div v-else class="space-y-2 max-h-80 overflow-y-auto custom-scrollbar pr-1">
           <div v-for="(alert, index) in alerts" :key="index"
-            :class="['group flex items-start gap-3 p-3 rounded-xl border transition-all duration-200',
+            @click="openEcAlertModal(alert)"
+            title="Tap to expand alert details"
+            :class="['ec-alert-feed-card cursor-pointer group flex items-start gap-3 p-3 rounded-xl border transition-all duration-200 hover:scale-[1.015] active:scale-[0.99] hover:shadow-lg',
               alert.type === 'danger' || alert.type === 'crash'
                 ? 'bg-red-500/10 border-red-500/20'
                 : alert.type === 'alcohol'
@@ -748,10 +731,14 @@
               <p v-if="alert.details" class="text-xs text-white/40 mt-0.5 truncate">{{ alert.details }}</p>
               <p class="text-xs text-white/25 mt-0.5">{{ alert.time }}</p>
             </div>
-            <button @click="alerts.splice(index, 1)"
-              class="flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400 p-1 rounded-lg hover:bg-red-500/10">
-              <span class="material-icons text-sm">close</span>
-            </button>
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <span class="material-icons text-xs text-white/35 group-hover:text-white/80 transition-colors" title="Pop out alert">open_in_full</span>
+              <button @click.stop="alerts.splice(index, 1)"
+                class="opacity-70 sm:opacity-0 group-hover:opacity-100 transition-opacity text-white/40 hover:text-red-400 p-1 rounded-lg hover:bg-red-500/10"
+                title="Dismiss alert">
+                <span class="material-icons text-sm">close</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -908,110 +895,15 @@
       </div>
     </nav>
 
-      <!-- ===== 🚨 ANTI-THEFT ALERT POPUP MODAL (Emergency Contact Dashboard) ===== -->
-      <div v-if="antiTheftAlert.active" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-        <div class="relative w-full max-w-md bg-gradient-to-b from-[#1E140B] via-[#131C2E] to-[#0A1424] border-2 border-orange-500/80 rounded-3xl p-6 shadow-[0_0_50px_rgba(249,115,22,0.45)] text-center overflow-hidden">
-          <!-- Top Accent Bar -->
-          <div class="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-orange-500 via-amber-400 to-red-500"></div>
-          <!-- Ambient Radial Glow -->
-          <div class="absolute -top-20 left-1/2 -translate-x-1/2 w-56 h-56 bg-orange-500/25 rounded-full blur-3xl pointer-events-none"></div>
-
-          <!-- Close Button -->
-          <button
-            type="button"
-            @click="dismissAntiTheftAlert"
-            class="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white/70 hover:text-white flex items-center justify-center transition-all"
-            title="Dismiss Alert"
-          >
-            <span class="material-icons text-base">close</span>
-          </button>
-
-          <div class="relative z-10">
-            <!-- Pulsing Security Shield Icon -->
-            <div class="relative w-20 h-20 mx-auto mb-4 flex items-center justify-center">
-              <div class="absolute inset-0 rounded-full bg-orange-500/30 animate-ping"></div>
-              <div class="relative w-20 h-20 rounded-full bg-gradient-to-br from-orange-500 to-red-600 border-2 border-orange-300 flex items-center justify-center shadow-[0_0_25px_rgba(249,115,22,0.6)]">
-                <span class="material-icons text-4xl text-white animate-bounce">security</span>
-              </div>
-            </div>
-
-            <!-- Status Pill -->
-            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/50 text-orange-300 text-[11px] font-black uppercase tracking-widest mb-2">
-              <span class="w-2 h-2 rounded-full bg-orange-400 animate-ping"></span>
-              <span>Guardian Security Alert</span>
-            </div>
-
-            <!-- Title -->
-            <h3 class="text-2xl font-black text-white uppercase tracking-tight mb-1 flex items-center justify-center gap-2">
-              <span>🚨</span>
-              <span>Anti-Theft Alert</span>
-              <span>🚨</span>
-            </h3>
-
-            <!-- Message -->
-            <p class="text-white/90 text-sm sm:text-base font-semibold mb-4">
-              {{ antiTheftAlert.message }}
-            </p>
-
-            <!-- Telemetry Details Box -->
-            <div class="bg-[#061B2B]/90 border border-orange-500/30 rounded-2xl p-3.5 mb-5 text-left space-y-2 text-xs">
-              <div class="flex items-center justify-between">
-                <span class="text-slate-400 font-medium flex items-center gap-1.5">
-                  <span class="material-icons text-sm text-orange-400">two_wheeler</span>
-                  Monitored Rider
-                </span>
-                <span class="text-white font-bold">{{ riderName }}</span>
-              </div>
-              <div class="flex items-center justify-between border-t border-white/10 pt-2">
-                <span class="text-slate-400 font-medium flex items-center gap-1.5">
-                  <span class="material-icons text-sm text-orange-400">schedule</span>
-                  Time Detected
-                </span>
-                <span class="text-white font-bold font-mono">{{ antiTheftAlert.time }}</span>
-              </div>
-              <div class="flex items-center justify-between border-t border-white/10 pt-2">
-                <span class="text-slate-400 font-medium flex items-center gap-1.5">
-                  <span class="material-icons text-sm text-red-400">priority_high</span>
-                  Threat Severity
-                </span>
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase bg-red-500/25 text-red-300 border border-red-400/40">
-                  {{ antiTheftAlert.severity.toUpperCase() }} • Level {{ antiTheftAlert.level || 1 }}
-                </span>
-              </div>
-              <div v-if="location.lat && location.lng" class="flex items-center justify-between border-t border-white/10 pt-2">
-                <span class="text-slate-400 font-medium flex items-center gap-1.5">
-                  <span class="material-icons text-sm text-[#00B85C]">place</span>
-                  Bike GPS
-                </span>
-                <a :href="`https://www.google.com/maps?q=${location.lat},${location.lng}`" target="_blank" class="text-[#70E34A] hover:underline font-mono font-semibold flex items-center gap-1">
-                  <span>{{ Number(location.lat).toFixed(4) }}, {{ Number(location.lng).toFixed(4) }}</span>
-                  <span class="material-icons text-xs">open_in_new</span>
-                </a>
-              </div>
-            </div>
-
-            <!-- Action Buttons -->
-            <div class="flex flex-col sm:flex-row gap-2.5">
-              <button
-                type="button"
-                @click="dismissAntiTheftAlert"
-                class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-700 hover:to-rose-800 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-red-600/30 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span class="material-icons text-base">volume_off</span>
-                <span>Mute Alarm</span>
-              </button>
-              <button
-                type="button"
-                @click="dismissAntiTheftAlert"
-                class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-orange-500/25 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span class="material-icons text-base">check_circle</span>
-                <span>Dismiss Alert</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <!-- ===== 🚨 UNIFIED ANIMATED ALERT POP-OUT MODAL (All Guardian Alerts) ===== -->
+      <AlertPopupModal
+        :visible="activeEcAlertModal.visible"
+        :alert="activeEcAlertModal.alert"
+        :location="location"
+        :rider-name="riderName"
+        @mute="handleEcAlertModalMute"
+        @dismiss="handleEcAlertModalDismiss"
+      />
 
       <!-- ===== SOS CONFIRMATION MODAL (Emergency Contact sends to Rider) ===== -->
       <div v-if="showSosConfirmModal" class="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
@@ -1150,6 +1042,7 @@ import { database } from '../firebase/config';
 import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged, get, remove } from 'firebase/database';
 import EmergencyRiderMap from '../components/EmergencyRiderMap.vue';
 import TripHistory from './TripHistory.vue';
+import AlertPopupModal from '../components/AlertPopupModal.vue';
 import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 import {
   getNotificationPermission,
@@ -1231,7 +1124,7 @@ const currentTime         = ref(new Date().toLocaleTimeString());
 const satelliteCount      = ref(0);
 const riderPhoto          = ref('');
 
-// Anti-theft banner (mirrors user dashboard)
+// Anti-theft state (mirrors user dashboard)
 const antiTheftAlert = ref({
   active: false,
   message: '',
@@ -1240,6 +1133,56 @@ const antiTheftAlert = ref({
   severity: 'low',
   timestamp: 0
 });
+
+// Unified Animated Pop-Out Alert Modal state
+const activeEcAlertModal = ref({
+  visible: false,
+  alert: null
+});
+
+const openEcAlertModal = (alertObj) => {
+  if (!alertObj) return;
+  activeEcAlertModal.value = {
+    visible: true,
+    alert: {
+      type: alertObj.type || 'info',
+      message: alertObj.message || 'Safety Alert',
+      details: alertObj.details || '',
+      time: alertObj.time || new Date().toLocaleTimeString(),
+      severity: alertObj.severity || '',
+      level: alertObj.level || null,
+      lat: alertObj.lat || null,
+      lng: alertObj.lng || null,
+      timestamp: alertObj.timestamp || Date.now()
+    }
+  };
+};
+
+const handleEcAlertModalMute = async (alertObj) => {
+  stopAlertSound();
+  const t = String(alertObj?.type || '').toLowerCase();
+  if (t === 'theft' || t === 'crash' || antiTheftAlert.value.active) {
+    try {
+      await update(dbRef(database, `${userUID}/engineControl`), {
+        command: 'SILENCE_ALARM',
+        muteBuzzer: true,
+        silenceTimestamp: Date.now()
+      });
+    } catch {}
+  }
+};
+
+const handleEcAlertModalDismiss = async (alertObj) => {
+  activeEcAlertModal.value.visible = false;
+  stopAlertSound();
+  const t = String(alertObj?.type || '').toLowerCase();
+  if (t === 'theft' || antiTheftAlert.value.active) {
+    await dismissAntiTheftAlert();
+  }
+  if (t === 'crash' && crashDisplayStatus.value !== 'Stable') {
+    dismissCrashAlert();
+  }
+};
 
 // -- Heartbeat tracking -----------------------------------------------------
 const DISCONNECT_TIMEOUT      = 30000;
@@ -1502,11 +1445,13 @@ const dismissCrashAlert = () => {
   dismissAllCrashLocations();
 };
 
-// -- Helper: push alert to list ---------------------------------------------
+// -- Helper: push alert to list & pop out animated highlight modal ----------
 const addAlert = (type, message, details = '') => {
-  alerts.value.unshift({ type, message, details, time: new Date().toLocaleTimeString(), timestamp: Date.now() });
+  const alertObj = { type, message, details, time: new Date().toLocaleTimeString(), timestamp: Date.now() };
+  alerts.value.unshift(alertObj);
   if (alerts.value.length > 30) alerts.value = alerts.value.slice(0, 30);
-  if (['danger', 'crash', 'alcohol', 'warning', 'theft', 'speed'].includes(type)) {
+  if (['danger', 'crash', 'alcohol', 'helmet', 'warning', 'theft', 'speed'].includes(String(type).toLowerCase())) {
+    openEcAlertModal(alertObj);
     playAlertSound();
     sendMobilePushNotification({
       title: message,
@@ -1676,9 +1621,13 @@ const setupFirebaseListeners = () => {
     const isEcSevereTilt = Boolean(ecMpu && ecAccel >= 3.5 && (ecLean >= 45.0 || (engineRunning.value && ecLean >= 40.0) || (ecAccel / 9.80665) >= 3.0));
 
     if (d.crashDetected || isEcSevereTilt) {
+      const wasStable = crashDisplayStatus.value === 'Stable';
       lastEcCrashTime.value = Date.now();
       crashDisplayStatus.value  = 'Alert';
       crashDisplayMessage.value = 'Crash Detected!';
+      if (wasStable) {
+        addAlert('crash', '🚨 CRASH DETECTED!', `Impact: ${ecMpu?.totalAccel ? (ecMpu.totalAccel / 9.81).toFixed(1) + ' g' : 'Severe'} | Lean: ${ecLean.toFixed(1)}° — Check on ${riderName.value} immediately!`);
+      }
       if (crashEvents.value.length === 0 && location.value.lat && location.value.lng && (!dismissedCrashKeys.value || !dismissedCrashKeys.value.has('live_synth'))) {
         crashEvents.value.unshift({
           timestamp: Date.now(),
@@ -1947,5 +1896,12 @@ onUnmounted(() => {
 .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #7091E6, #3D52A0); border-radius: 10px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #3D52A0; }
+@keyframes ecAlertFeedEnter {
+  from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ec-alert-feed-card {
+  animation: ecAlertFeedEnter 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
 </style>
 
