@@ -1043,6 +1043,7 @@ import { ref as dbRef, set, update, onValue, push, onChildAdded, onChildChanged,
 import EmergencyRiderMap from '../components/EmergencyRiderMap.vue';
 import TripHistory from './TripHistory.vue';
 import AlertPopupModal from '../components/AlertPopupModal.vue';
+import { initAlertAudioUnlock, playAlertAudio, stopAlertAudio } from '../utils/alertAudio';
 import { reverseGeocodeLocation } from '../utils/reverseGeocode';
 import {
   getNotificationPermission,
@@ -1159,7 +1160,7 @@ const openEcAlertModal = (alertObj) => {
 };
 
 const handleEcAlertModalMute = async (alertObj) => {
-  stopAlertSound();
+  stopAlertSound(true, alertObj?.type || '');
   const t = String(alertObj?.type || '').toLowerCase();
   if (t === 'theft' || t === 'crash' || antiTheftAlert.value.active) {
     try {
@@ -1233,23 +1234,15 @@ const logout = () => {
   router.push('/emergency-login');
 };
 
-// -- Alert sound ------------------------------------------------------------
-let currentAudio = null;
-const playAlertSound = () => {
-  try {
-    if (currentAudio) { currentAudio.pause(); currentAudio.currentTime = 0; }
-    currentAudio = new Audio('/sounds/alert.mp3');
-    currentAudio.play().catch(() => {});
-    currentAudio.addEventListener('ended', () => { currentAudio = null; });
-  } catch {}
+// -- Alert sound (Pre-unlocked singleton MP3 + Web Audio siren fallback) ----
+initAlertAudioUnlock();
+const playAlertSound = (alertType = 'general', force = false) => {
+  playAlertAudio(alertType, { force });
 };
 
-const stopAlertSound = () => {
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
-    currentAudio = null;
-  }
+const stopAlertSound = (userInitiated = false, alertType = '') => {
+  const isManual = userInitiated === true || (typeof userInitiated === 'object' && userInitiated !== null && 'target' in userInitiated);
+  stopAlertAudio({ userInitiated: isManual, alertType: typeof alertType === 'string' ? alertType : '' });
 };
 
 const updateSpeedLimitInFirebase = () => {
@@ -1452,7 +1445,7 @@ const addAlert = (type, message, details = '') => {
   if (alerts.value.length > 30) alerts.value = alerts.value.slice(0, 30);
   if (['danger', 'crash', 'alcohol', 'helmet', 'warning', 'theft', 'speed'].includes(String(type).toLowerCase())) {
     openEcAlertModal(alertObj);
-    playAlertSound();
+    playAlertSound(type);
     sendMobilePushNotification({
       title: message,
       body: details || `Safety alert detected for rider ${riderName.value}.`,

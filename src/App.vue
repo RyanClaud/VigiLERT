@@ -521,6 +521,9 @@ import { useRouter } from 'vue-router';
 import { useAuthStore } from './stores/auth';
 import { database } from './firebase/config';
 import { ref as dbRef, onValue, set } from 'firebase/database';
+import { initAlertAudioUnlock } from './utils/alertAudio';
+
+initAlertAudioUnlock();
 
 const router = useRouter();
 const authStore = useAuthStore();

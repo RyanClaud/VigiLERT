@@ -927,6 +927,7 @@ import LocationSection from '../components/LocationSection.vue';
 import SpeedDataSection from '../components/SpeedDataSection.vue';
 import RecentAlerts from '../components/RecentAlerts.vue';
 import AlertPopupModal from '../components/AlertPopupModal.vue';
+import { initAlertAudioUnlock, playAlertAudio, stopAlertAudio } from '../utils/alertAudio';
 import {
   sendMobilePushNotification
 } from '../utils/pushNotifications';
@@ -1038,7 +1039,7 @@ const openAlertModal = (alertObj) => {
 };
 
 const handleAlertModalMute = async (alertObj) => {
-  stopSound();
+  stopSound(true, alertObj?.type || '');
   const t = String(alertObj?.type || '').toLowerCase();
   if (t === 'theft' || t === 'crash' || antiTheftAlert.value.active) {
     await muteAntiTheftAlarm();
@@ -1047,7 +1048,7 @@ const handleAlertModalMute = async (alertObj) => {
 
 const handleAlertModalDismiss = async (alertObj) => {
   activeAlertModal.value.visible = false;
-  stopSound();
+  stopSound(false);
   const t = String(alertObj?.type || '').toLowerCase();
   if (t === 'theft' || antiTheftAlert.value.active) {
     await dismissAntiTheftAlert();
@@ -1212,71 +1213,39 @@ const getGoogleMapsLink = (tripOrLat, lng = undefined) => {
   return `https://www.google.com/maps/dir/?api=1&origin=${startLat},${startLng}&destination=${endLat},${endLng}&zoom=${zoomLevel}`;
 };
 
-// ✅ ENHANCED: Audio control with persistent stop & mute functionality
-let currentAudio = null;
+// ✅ RELIABLE CROSS-PLATFORM ALERT AUDIO (Pre-unlocked singleton MP3 + Web Audio siren fallback)
+initAlertAudioUnlock();
 const isAudioMuted = ref(false);
-const lastUserMuteTime = ref(0);
 const lastPlayedAlertType = ref('');
-const lastPlayedAlertTime = ref(0);
 
-const playSound = (alertType = 'general') => {
-  try {
-    const now = Date.now();
-    // If user clicked Stop Sound or Dismissed alert within the last 30s, suppress repeated alarms
-    if (isAudioMuted.value && (now - lastUserMuteTime.value < 30000)) {
-      console.log(`[AUDIO] Audio muted by user, suppressing ${alertType} sound`);
-      return;
-    }
-
-    // Debounce repeated sound triggers within 3 seconds
-    if (lastPlayedAlertType.value === alertType && (now - lastPlayedAlertTime.value < 3000)) {
-      return;
-    }
-
-    // Stop any currently playing audio
-    if (currentAudio) {
-      try {
-        currentAudio.pause();
-        currentAudio.currentTime = 0;
-      } catch (e) { /* ignore */ }
-      currentAudio = null;
-    }
-    
-    lastPlayedAlertType.value = alertType;
-    lastPlayedAlertTime.value = now;
-
-    // Create and play new audio
-    currentAudio = new Audio('/sounds/alert.mp3');
-    currentAudio.play().catch(err => {
-      console.warn("Audio playback failed (browser policy or file missing):", err);
-    });
-    
-    // Show stop button when audio starts
-    showStopSoundButton.value = true;
-    
-    // Auto-hide stop button when audio ends
-    currentAudio.addEventListener('ended', () => {
+const playSound = (alertType = 'general', force = false) => {
+  lastPlayedAlertType.value = String(alertType || 'general').toLowerCase();
+  isAudioMuted.value = false;
+  playAlertAudio(lastPlayedAlertType.value, {
+    force,
+    onStart: () => {
+      showStopSoundButton.value = true;
+    },
+    onEnd: () => {
       showStopSoundButton.value = false;
-      currentAudio = null;
-    });
-    
-  } catch (err) {
-    console.error("Error creating audio object:", err);
-  }
+    }
+  });
 };
 
-// ✅ Stop sound function with mute persistence
-const stopSound = () => {
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-    } catch (e) { /* ignore */ }
-    currentAudio = null;
-  }
+// ✅ Stop sound cleanly — ONLY suppresses the same alertType briefly when userInitiated=true!
+// Programmatic calls (engine start, alert clear, modal dismiss) NEVER mute future alerts.
+const stopSound = (userInitiated = false, alertType = '') => {
+  // If called directly as a Vue @click="stopSound" handler, the first arg is a PointerEvent/MouseEvent -> treat as userInitiated=true
+  const isManualClick = userInitiated === true || (typeof userInitiated === 'object' && userInitiated !== null && 'target' in userInitiated);
+  const targetType = typeof alertType === 'string' ? alertType : '';
+  stopAlertAudio({
+    userInitiated: isManualClick,
+    alertType: targetType || lastPlayedAlertType.value
+  });
   showStopSoundButton.value = false;
-  isAudioMuted.value = true;
-  lastUserMuteTime.value = Date.now();
+  if (isManualClick) {
+    isAudioMuted.value = true;
+  }
 
   // Also halt flashing crash interval if running
   if (crashInterval) {
@@ -1284,7 +1253,6 @@ const stopSound = () => {
     crashInterval = null;
   }
   flashCount = 0;
-  console.log('[AUDIO] Sound stopped & muted by user');
 };
 
 // Flash Crash Message (visual flash only — sound is triggered once by the state change)
@@ -1562,8 +1530,7 @@ const setupFirebaseListeners = () => {
           engineRunning.value = false;
           enginePending.value = false;
           
-          stopSound();
-          playSound();
+          playSound('alcohol', true);
           
           endTripSessionAndSave();
           
@@ -2047,9 +2014,11 @@ const addAlert = (type, message, details = '') => {
   // Add alert
   alerts.value.unshift(newAlertObj);
 
-  // Automatically pop out animated highlight modal for all safety/warning alerts
-  if (['crash', 'theft', 'alcohol', 'helmet', 'speed', 'danger', 'warning'].includes(String(type).toLowerCase())) {
+  // Automatically pop out animated highlight modal AND play guaranteed alert audio for all safety/warning alerts
+  const normalizedAlertType = String(type || 'info').toLowerCase();
+  if (['crash', 'theft', 'alcohol', 'helmet', 'speed', 'danger', 'warning'].includes(normalizedAlertType)) {
     openAlertModal(newAlertObj);
+    playSound(normalizedAlertType);
   }
   
   // Keep only last 10 alerts
