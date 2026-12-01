@@ -762,6 +762,8 @@ const handleForgotPassword = async () => {
 }
 
 .wheel-spin {
+  transform-box: fill-box;
+  transform-origin: center;
   animation: wheelSpin 0.55s linear infinite;
 }
 

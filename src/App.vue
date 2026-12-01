@@ -558,23 +558,23 @@ const triggerRiderPageCrossing = (direction, label) => {
   };
   riderTransitionTimer = setTimeout(() => {
     riderTransition.value.active = false;
-  }, 880);
+  }, 1480);
 };
 
 router.beforeEach((to, from) => {
-  const fromPath = from?.path || '';
-  const toPath = to?.path || '';
+  const fromPath = (from?.path || '').replace(/\/+$/, '');
+  const toPath = (to?.path || '').replace(/\/+$/, '');
 
-  if (fromPath === '/login' && toPath === '/register') {
+  if ((fromPath === '/login' || from?.name === 'Login') && (toPath === '/register' || to?.name === 'Register')) {
     pageTransitionName.value = 'page-slide-left';
     triggerRiderPageCrossing('forward', 'Heading to Registration...');
-  } else if (fromPath === '/register' && toPath === '/login') {
+  } else if ((fromPath === '/register' || from?.name === 'Register') && (toPath === '/login' || to?.name === 'Login')) {
     pageTransitionName.value = 'page-slide-right';
     triggerRiderPageCrossing('backward', 'Returning to Sign In...');
-  } else if (fromPath === '/login' && toPath === '/emergency-login') {
+  } else if ((fromPath === '/login' || from?.name === 'Login') && (toPath === '/emergency-login' || to?.name === 'EmergencyContactLogin')) {
     pageTransitionName.value = 'page-slide-left';
     triggerRiderPageCrossing('forward', 'Opening Guardian Portal...');
-  } else if (fromPath === '/emergency-login' && toPath === '/login') {
+  } else if ((fromPath === '/emergency-login' || from?.name === 'EmergencyContactLogin') && (toPath === '/login' || to?.name === 'Login')) {
     pageTransitionName.value = 'page-slide-right';
     triggerRiderPageCrossing('backward', 'Returning to Rider Sign In...');
   } else {
@@ -924,12 +924,12 @@ router.afterEach(() => {
 /* Soft directional glide paired with the Motorcycle Rider crossing animation */
 .page-slide-left-enter-active,
 .page-slide-right-enter-active {
-  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .page-slide-left-leave-active,
 .page-slide-right-leave-active {
-  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1), transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 0.36s cubic-bezier(0.4, 0, 0.2, 1), transform 0.36s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .page-slide-left-enter-from {
