@@ -468,6 +468,10 @@ void checkDashboardButton();
 void checkAutoMode();
 void clearDashboardButton();
 // SMS
+String sendATCommand(const String &cmd, const char* expected, unsigned long timeoutMs);
+String normalizePhoneNumber(String phone);
+String sanitizeSmsAscii(const String &msg);
+void printGSMStatus();
 bool sendSMS(String phoneNumber, String message);
 void sendSMSToAllContacts(String message, String alertType);
 // Buzzer helpers
@@ -806,6 +810,13 @@ void loop() {
     }
     else if (cmd == "CALIBRATE MPU" || cmd == "ZERO MPU") {
       calibrateMPU6050Baseline();
+    }
+    else if (cmd == "GSM STATUS") {
+      printGSMStatus();
+    }
+    else if (cmd == "TEST SMS") {
+      printGSMStatus();
+      sendSMSToAllContacts("VIGILERT TEST SMS: GSM module is working properly.", "test");
     }
     else if (cmd == "SECURITY ON") {
       securitySystemActive = true;
@@ -1478,7 +1489,7 @@ void triggerTheftAlert() {
     location = "https://maps.google.com/?q=" + String(lastValidLat, 6) + "," + String(lastValidLng, 6) + " (Last Known)";
   }
 
-  String message = "VIGILERT THEFT ALERT!\r\nUnauthorized movement detected on your motorcycle.\r\nLocation: " + location;
+  String message = "VIGILERT THEFT ALERT!\nUnauthorized movement detected!\nLoc: " + location;
 
   Serial.println("[ANTI-THEFT] 📱 Sending SMS to emergency contacts...");
   sendSMSToAllContacts(message, "theft");
@@ -1595,7 +1606,94 @@ void initializeGSM() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SMS: Send to a single number
+// GSM AT Helpers: Flush buffer, wait for expected token, normalize phone & ASCII
+// ─────────────────────────────────────────────────────────────────────────────
+String sendATCommand(const String &cmd, const char* expected, unsigned long timeoutMs) {
+  // Flush any leftover bytes from previous commands so stale "OK" never causes false positives!
+  while (gsmSerial.available()) gsmSerial.read();
+
+  if (cmd.length() > 0) {
+    gsmSerial.print(cmd);
+    gsmSerial.print("\r\n");
+  }
+
+  String resp = "";
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    while (gsmSerial.available()) {
+      char c = (char)gsmSerial.read();
+      resp += c;
+    }
+    if (expected != nullptr && strlen(expected) > 0 && resp.indexOf(expected) != -1) {
+      break;
+    }
+    if (resp.indexOf("ERROR") != -1) {
+      break;
+    }
+    delay(10);
+  }
+  return resp;
+}
+
+String normalizePhoneNumber(String phone) {
+  String clean = "";
+  for (unsigned int i = 0; i < phone.length(); i++) {
+    char c = phone.charAt(i);
+    if ((c >= '0' && c <= '9') || (c == '+' && clean.length() == 0)) {
+      clean += c;
+    }
+  }
+  // Convert Philippine local format 09XXXXXXXXX -> +639XXXXXXXXX for full carrier compatibility
+  if (clean.length() == 11 && clean.startsWith("09")) {
+    clean = "+63" + clean.substring(1);
+  } else if (clean.length() == 12 && clean.startsWith("639")) {
+    clean = "+" + clean;
+  }
+  return clean;
+}
+
+String sanitizeSmsAscii(const String &msg) {
+  // Strip UTF-8 emojis / non-ASCII bytes that break SIM800L GSM-7 text mode,
+  // and keep within 158 chars for single-segment SMS reliability.
+  String out = "";
+  for (unsigned int i = 0; i < msg.length(); i++) {
+    unsigned char c = (unsigned char)msg.charAt(i);
+    if (c == '\n' || (c >= 32 && c <= 126)) {
+      out += (char)c;
+    }
+  }
+  out.trim();
+  if (out.length() > 158) {
+    out = out.substring(0, 158);
+  }
+  return out;
+}
+
+void printGSMStatus() {
+  Serial.println("[GSM] ── Diagnostics ──");
+  String atResp = sendATCommand("AT", "OK", 1000);
+  atResp.trim();
+  Serial.println("[GSM] AT: " + (atResp.length() ? atResp : "NO RESPONSE"));
+
+  String pinResp = sendATCommand("AT+CPIN?", "OK", 1500);
+  pinResp.replace("\r", " "); pinResp.replace("\n", " "); pinResp.trim();
+  Serial.println("[GSM] SIM (CPIN): " + pinResp);
+
+  String csqResp = sendATCommand("AT+CSQ", "OK", 1500);
+  csqResp.replace("\r", " "); csqResp.replace("\n", " "); csqResp.trim();
+  Serial.println("[GSM] Signal (CSQ): " + csqResp);
+
+  String cregResp = sendATCommand("AT+CREG?", "OK", 1500);
+  cregResp.replace("\r", " "); cregResp.replace("\n", " "); cregResp.trim();
+  Serial.println("[GSM] Network (CREG): " + cregResp);
+
+  String copsResp = sendATCommand("AT+COPS?", "OK", 1500);
+  copsResp.replace("\r", " "); copsResp.replace("\n", " "); copsResp.trim();
+  Serial.println("[GSM] Carrier (COPS): " + copsResp);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SMS: Send to a single number (verified '>' prompt + genuine '+CMGS:' reply)
 // ─────────────────────────────────────────────────────────────────────────────
 bool sendSMS(String phoneNumber, String message) {
   if (!gsmReady) {
@@ -1603,34 +1701,88 @@ bool sendSMS(String phoneNumber, String message) {
     return false;
   }
 
-  Serial.println("[GSM] 📱 Sending SMS to: " + phoneNumber);
-  
-  gsmSerial.println("AT+CMGF=1");
-  delay(200);
-  
-  gsmSerial.println("AT+CMGS=\"" + phoneNumber + "\"");
-  delay(300);
-  
-  gsmSerial.print(message);
-  delay(100);
-  
-  gsmSerial.write(26);  // Ctrl+Z to send
-  
-  // Fast response check (up to 3.5s max, returns immediately on modem reply)
-  unsigned long sendStart = millis();
-  bool success = false;
-  while (millis() - sendStart < 3500) {
-    if (gsmSerial.available()) {
-      String response = gsmSerial.readString();
-      if (response.indexOf("OK") != -1 || response.indexOf("+CMGS") != -1) {
-        success = true;
-        break;
-      }
-    }
-    delay(50);
+  String targetPhone = normalizePhoneNumber(phoneNumber);
+  String cleanMsg    = sanitizeSmsAscii(message);
+
+  // 1. Check SIM & cellular network registration before attempting SMS
+  String csq  = sendATCommand("AT+CSQ", "OK", 1000);
+  String creg = sendATCommand("AT+CREG?", "OK", 1000);
+  csq.replace("\r", " "); csq.replace("\n", " "); csq.trim();
+  creg.replace("\r", " "); creg.replace("\n", " "); creg.trim();
+  Serial.printf("[GSM] Pre-send check | %s | %s\r\n", csq.c_str(), creg.c_str());
+
+  if (creg.indexOf(",1") == -1 && creg.indexOf(",5") == -1) {
+    Serial.println("[GSM] ❌ SIM is NOT registered on cellular network! Check SIM card, antenna, and 4V/2A power supply.");
+    return false;
   }
 
-  return success;
+  // 2. Enable verbose SMS errors, GSM-7 charset, and SMS Text Mode (and consume each OK cleanly!)
+  sendATCommand("AT+CMEE=2", "OK", 1000);
+  sendATCommand("AT+CSCS=\"GSM\"", "OK", 1000);
+  String cmgfResp = sendATCommand("AT+CMGF=1", "OK", 1500);
+  if (cmgfResp.indexOf("OK") == -1) {
+    Serial.println("[GSM] ❌ Failed to set SMS text mode (AT+CMGF=1): " + cmgfResp);
+    return false;
+  }
+
+  Serial.printf("[GSM] 📱 Sending SMS (%d chars) to: %s\r\n", cleanMsg.length(), targetPhone.c_str());
+
+  // 3. Send AT+CMGS and WAIT for the '>' prompt (up to 4 seconds)
+  String promptResp = sendATCommand("AT+CMGS=\"" + targetPhone + "\"", ">", 4000);
+  if (promptResp.indexOf(">") == -1) {
+    // Cancel any partial SMS state with ESC (27)
+    gsmSerial.write(27);
+    delay(100);
+    promptResp.replace("\r", " "); promptResp.replace("\n", " "); promptResp.trim();
+    Serial.println("[GSM] ❌ Modem did not return '>' prompt: " + promptResp);
+    return false;
+  }
+
+  // 4. Send pure GSM-7 ASCII message body + Ctrl+Z (0x1A)
+  while (gsmSerial.available()) gsmSerial.read();
+  gsmSerial.print(cleanMsg);
+  delay(100);
+  gsmSerial.write(26);  // Ctrl+Z to transmit
+
+  // 5. Wait up to 12 seconds STRICTLY for '+CMGS:' (real carrier SMSC acceptance!)
+  String sendResp = "";
+  unsigned long sendStart = millis();
+  bool gotCmgs = false;
+  bool gotError = false;
+
+  while (millis() - sendStart < 12000) {
+    while (gsmSerial.available()) {
+      sendResp += (char)gsmSerial.read();
+    }
+    if (sendResp.indexOf("+CMGS:") != -1 && sendResp.indexOf("OK") != -1) {
+      gotCmgs = true;
+      break;
+    }
+    if (sendResp.indexOf("ERROR") != -1) {
+      gotError = true;
+      break;
+    }
+    delay(30);
+  }
+
+  String logResp = sendResp;
+  logResp.replace("\r", " ");
+  logResp.replace("\n", " ");
+  logResp.trim();
+
+  if (gotCmgs) {
+    Serial.println("[GSM] ✅ Carrier accepted SMS! Modem reply: " + logResp);
+    return true;
+  }
+
+  if (gotError) {
+    Serial.println("[GSM] ❌ Modem rejected SMS: " + logResp);
+    Serial.println("[GSM]    (Check SIM load/balance, SMSC number, and 2A power stability during TX)");
+  } else {
+    Serial.println("[GSM] ❌ SMS send timed out (12s). Modem reply: " + (logResp.length() ? logResp : "EMPTY"));
+    Serial.println("[GSM]    (SIM800L may have browned out during 2A GSM transmit burst — use dedicated 4V/2A power or 1000uF cap)");
+  }
+  return false;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1902,11 +2054,10 @@ void triggerCrashShutdown(float impact, float roll) {
   if (gps.location.isValid()) {
     location = "https://maps.google.com/?q=" + String(gps.location.lat(), 6) + "," + String(gps.location.lng(), 6);
   }
-  String crashMsg = "🚨 VIGILERT CRASH ALERT!\r\n"
-                    "A crash has been detected on the motorcycle.\r\n"
-                    "Impact: " + String(impact, 1) + "g | Lean: " + String(abs(roll), 1) + "deg\r\n"
-                    "Location: " + location + "\r\n"
-                    "Engine has been automatically shut off.";
+  String crashMsg = "VIGILERT CRASH ALERT!\n"
+                    "Impact: " + String(impact, 1) + "g | Lean: " + String(abs(roll), 1) + " deg\n"
+                    "Engine shut off.\n"
+                    "Loc: " + location;
   Serial.println("[CRASH] 📱 Sending SMS to emergency contacts...");
   sendSMSToAllContacts(crashMsg, "crash");
 
@@ -2358,10 +2509,9 @@ void triggerAlcoholShutdown() {
   if (gps.location.isValid()) {
     location = "https://maps.google.com/?q=" + String(gps.location.lat(), 6) + "," + String(gps.location.lng(), 6);
   }
-  String alcoholMsg = "⚠️ VIGILERT ALCOHOL ALERT!\r\n"
-                      "Alcohol was detected on the rider.\r\n"
-                      "Engine has been automatically shut off for safety.\r\n"
-                      "Location: " + location;
+  String alcoholMsg = "VIGILERT ALCOHOL ALERT!\n"
+                      "Alcohol detected! Engine shut off.\n"
+                      "Loc: " + location;
   Serial.println("[ALCOHOL] 📱 Sending SMS to emergency contacts...");
   sendSMSToAllContacts(alcoholMsg, "alcohol");
 
