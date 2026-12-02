@@ -213,7 +213,7 @@ bool theftAlertSent = false;
 int theftDetectionCount = 0;
 int THEFT_DETECTION_REQUIRED = 3;                 // Filter: 3 distinct movement pulses required within window
 const unsigned long VIBRATION_DEBOUNCE = 60;       // 60ms debounce between pulses
-const unsigned long VIBRATION_WINDOW_MS = 2500;    // 2.5-second moving window to accumulate pulses
+const unsigned long VIBRATION_WINDOW_MS = 8000;    // 8.0-second moving window (survives Firebase HTTP cycles)
 const unsigned long SIREN_SETTLE_MS = 6000;        // 6.0s quiet time after buzzer/HTTP silence command to prevent EMI & acoustic re-trigger
 unsigned long lastSirenStopTime = 0;              // Timestamp when buzzer last stopped
 unsigned long vibrationWindowStart = 0;
@@ -626,22 +626,17 @@ void loop() {
       isrPulseCount = 0;
       interrupts();
     } else if (newPulses > 0) {
-      // If MPU6050 confirms the board hasn't moved even a fraction of a degree (0.0° lean change, 0.00g shake),
-      // cap single-burst EMI spikes to at most 1 pulse per loop and require physical motion confirmation!
-      if (!hasPhysicalMotion) {
-        newPulses = 0;
-        consecutiveVibrations = 0;
-      } else {
-        if (newPulses > 2) newPulses = 2; // Cap single-loop burst
-        if (consecutiveVibrations == 0) {
-          vibrationWindowStart = now;
-        }
-        consecutiveVibrations += newPulses;
-        lastVibrationTime = now;
-
-        Serial.printf("[ANTI-THEFT] 🔔 Movement detected: +%d pulse(s) | Window total: %d/%d (window: %lu ms)\r\n",
-                      newPulses, consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart);
+      // ISR already enforces 55ms rising-edge debounce + siren suppression + INPUT mode (no pullup EMI).
+      // Allow all genuine debounced SW-420 pulses to accumulate so moving the sensor triggers immediately!
+      if (consecutiveVibrations == 0) {
+        vibrationWindowStart = now;
       }
+      consecutiveVibrations += newPulses;
+      lastVibrationTime = now;
+
+      Serial.printf("[ANTI-THEFT] 🔔 Movement detected: +%d pulse(s) | Window total: %d/%d (window: %lu ms)%s\r\n",
+                    newPulses, consecutiveVibrations, THEFT_DETECTION_REQUIRED, now - vibrationWindowStart,
+                    hasPhysicalMotion ? " [MPU confirmed]" : "");
 
       if (consecutiveVibrations >= THEFT_DETECTION_REQUIRED) {
         Serial.printf("\r\n🚨🚨🚨 [ANTI-THEFT] THEFT DETECTED (%d pulses on GPIO %d)! SOUNDING BUZZER & DISPATCHING GSM SMS... 🚨🚨🚨\r\n",
