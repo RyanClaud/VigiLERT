@@ -84,7 +84,7 @@ sensors_event_t accel, gyro, temp;
 // Engine control
 bool engineRunning = false;
 bool crashDetected = false;
-const float ACCEL_THRESHOLD = 15.0;
+const float ACCEL_THRESHOLD = 29.4; // True 3.0g impact threshold (3.0 * 9.80665 m/s^2)
 // ✅ OPTIONAL: Physical key monitoring (comment out if not using)
 // const int physicalKeyPin = 14;  // Physical key switch input
 // bool lastKeyState = LOW;
@@ -93,8 +93,19 @@ const float ACCEL_THRESHOLD = 15.0;
 float currentRoll = 0.0;
 float currentPitch = 0.0;
 float currentLeanAngle = 0.0;
-float currentTotalAccel = 0.0;
+float currentTotalAccel = 9.80665;
 uint64_t getEpochTimestamp();
+
+// MPU6050 mounting baseline calibration & I2C self-recovery state
+uint8_t mpuI2cAddr = 0x68;
+bool mpuCalibrated = false;
+float mpuBaseUx = 0.0;
+float mpuBaseUy = 0.0;
+float mpuBaseUz = 1.0;
+float mpuBaseRoll = 0.0;
+float mpuBasePitch = 0.0;
+float mpuBaseGravity = 9.80665;
+unsigned long lastMpuRecoverAttempt = 0;
 
 // GPS speed
 float currentSpeed = 0.0;
@@ -428,6 +439,9 @@ void forceHelmetStatusOff();
 void startEngine();
 void stopEngine();
 void checkStarterTimeout();
+bool checkMPU6050Health();
+bool recoverMPU6050();
+void calibrateMPU6050Baseline();
 void triggerCrashShutdown(float impact, float roll);
 void sendCrashToFirebase(float impact, float roll);
 void sendLiveToFirebase();
@@ -481,17 +495,25 @@ void setup() {
   Serial.println("║ 🚨 WiFi watchdog with alerts          ║");
   Serial.println("╚════════════════════════════════════════╝\r\n");
 
-  // Initialize MPU6050
+  // Initialize MPU6050 with EMI-resistant 100kHz I2C clock & timeout protection
   Wire.begin(21, 22);
-  while (!mpu.begin()) {
+  Wire.setClock(100000);
+  Wire.setTimeOut(50);
+  while (!mpu.begin(0x68)) {
+    if (mpu.begin(0x69)) {
+      mpuI2cAddr = 0x69;
+      break;
+    }
     Serial.println("[ERROR] Failed to find MPU6050 chip. Retrying in 2s...");
     delay(2000);
   }
-  Serial.println("[SUCCESS] MPU6050 initialized.");
-  
+  Serial.printf("[SUCCESS] MPU6050 initialized at 0x%02X (100kHz I2C).\r\n", mpuI2cAddr);
+
   mpu.setAccelerometerRange(MPU6050_RANGE_16_G);
   mpu.setGyroRange(MPU6050_RANGE_2000_DEG);
   mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+  delay(100);
+  calibrateMPU6050Baseline();
 
   // Initialize GPS — 2048-byte RX buffer prevents NMEA sentence truncation during HTTP calls
   gpsSerial.setRxBufferSize(2048);
@@ -782,6 +804,9 @@ void loop() {
     else if (cmd == "CRASH") {
       triggerCrashShutdown(20.0, 45.0);
     }
+    else if (cmd == "CALIBRATE MPU" || cmd == "ZERO MPU") {
+      calibrateMPU6050Baseline();
+    }
     else if (cmd == "SECURITY ON") {
       securitySystemActive = true;
       Serial.println("✅ Comprehensive security ENABLED!");
@@ -969,65 +994,143 @@ void loop() {
   }
 
   // ── MPU6050 Periodic Read & Crash Detection (50ms interval = 20Hz) ─────────
-  // Throttled to 50ms to prevent I2C bus starvation and sensor FIFO timeouts.
+  // Includes hardware register health check, brownout auto-recovery, mounting baseline
+  // calibration, stationary deadband, and 3-sample confirmation to eliminate false readings.
   static unsigned long lastMPUSampleTime = 0;
   static int consecutiveTiltCrashCount = 0;
   static int consecutiveUprightCount = 0;
+  static float prevRawAx = 0.0, prevRawAy = 0.0, prevRawAz = 0.0;
+  static int frozenBadSampleCount = 0;
 
   if (millis() - lastMPUSampleTime >= 50) {
     lastMPUSampleTime = millis();
+    bool mpuReadingValid = false;
 
     if (MPU6050_ENABLED) {
-      bool mpuSuccess = mpu.getEvent(&accel, &gyro, &temp);
-      float measuredAccel = sqrt(accel.acceleration.x * accel.acceleration.x +
-                                 accel.acceleration.y * accel.acceleration.y +
-                                 accel.acceleration.z * accel.acceleration.z);
-
-      // Sanity validation: On Earth, gravity exerts ~9.8 m/s² (1.0g).
-      // If measuredAccel < 3.0 m/s², it is an invalid I2C read / glitch / booting.
-      // NEVER calculate a false 90° tilt on zero acceleration!
-      if (mpuSuccess && measuredAccel >= 3.0) {
-        currentTotalAccel = measuredAccel;
-        // Roll: sideways tilt (left/right lean)
-        currentRoll = atan2(accel.acceleration.y, accel.acceleration.z) * 180.0 / PI;
-        // Pitch: front/rear tilt (forward/backward pitch)
-        currentPitch = atan2(-accel.acceleration.x, sqrt(accel.acceleration.y * accel.acceleration.y + accel.acceleration.z * accel.acceleration.z)) * 180.0 / PI;
-        // Real motorcycle lean is how far the vehicle has rolled or pitched away from vertical
-        currentLeanAngle = max(abs(currentRoll), abs(currentPitch));
+      // 1. Verify MPU6050 is awake (not in SLEEP mode) and still configured for ±16g
+      //    (Protects against brownout/EMI resets that cause frozen 4.26g / 103.6° readings!)
+      if (!checkMPU6050Health()) {
+        consecutiveTiltCrashCount = 0;
+        currentTotalAccel = 9.80665;
+        currentRoll = 0.0;
+        currentPitch = 0.0;
+        currentLeanAngle = 0.0;
+        if (millis() - lastMpuRecoverAttempt >= 1500) {
+          lastMpuRecoverAttempt = millis();
+          recoverMPU6050();
+        }
       } else {
-        // Safe baseline: keep normal gravity and 0° lean if read is zero/glitched
-        if (currentTotalAccel < 3.0) {
-          currentTotalAccel = 9.8;
+        bool mpuSuccess = mpu.getEvent(&accel, &gyro, &temp);
+        float ax = accel.acceleration.x;
+        float ay = accel.acceleration.y;
+        float az = accel.acceleration.z;
+        float measuredAccel = sqrt(ax * ax + ay * ay + az * az);
+        float gyroMag = sqrt(gyro.gyro.x * gyro.gyro.x + gyro.gyro.y * gyro.gyro.y + gyro.gyro.z * gyro.gyro.z);
+
+        // 2. Detect frozen corrupted I2C registers (identical non-1g accel stuck across samples)
+        bool isIdenticalSample = (fabs(ax - prevRawAx) < 0.0005f &&
+                                  fabs(ay - prevRawAy) < 0.0005f &&
+                                  fabs(az - prevRawAz) < 0.0005f);
+        prevRawAx = ax; prevRawAy = ay; prevRawAz = az;
+
+        bool isImpossibleStaticAccel = (measuredAccel > 13.5f || measuredAccel < 6.0f) && (gyroMag < 0.05f);
+        if (isIdenticalSample && isImpossibleStaticAccel) {
+          frozenBadSampleCount++;
+        } else {
+          frozenBadSampleCount = 0;
+        }
+
+        if (frozenBadSampleCount >= 6) {
+          Serial.println("[MPU6050] ⚠️ Frozen corrupted I2C reading detected — auto-recovering sensor...");
+          frozenBadSampleCount = 0;
+          consecutiveTiltCrashCount = 0;
+          currentTotalAccel = 9.80665;
           currentRoll = 0.0;
           currentPitch = 0.0;
           currentLeanAngle = 0.0;
+          if (millis() - lastMpuRecoverAttempt >= 1500) {
+            lastMpuRecoverAttempt = millis();
+            recoverMPU6050();
+          }
+        } else if (mpuSuccess && !isnan(measuredAccel) && measuredAccel >= 3.0f && measuredAccel <= 160.0f) {
+          mpuReadingValid = true;
+
+          // Normalize gravity magnitude relative to calibrated resting gravity (removes chip bias)
+          float normAccel = measuredAccel * (9.80665f / (mpuBaseGravity > 5.0f ? mpuBaseGravity : 9.80665f));
+
+          // Compute mounting-independent 3D lean angle relative to calibrated resting upright vector
+          float rawLean = 0.0f;
+          if (mpuCalibrated) {
+            float ux = ax / measuredAccel;
+            float uy = ay / measuredAccel;
+            float uz = az / measuredAccel;
+            float dot = ux * mpuBaseUx + uy * mpuBaseUy + uz * mpuBaseUz;
+            if (dot > 1.0f) dot = 1.0f;
+            if (dot < -1.0f) dot = -1.0f;
+            rawLean = acos(dot) * 180.0f / PI;
+          } else {
+            float r0 = atan2(ay, az) * 180.0f / PI;
+            float p0 = atan2(-ax, sqrt(ay * ay + az * az)) * 180.0f / PI;
+            rawLean = max(fabs(r0), fabs(p0));
+          }
+
+          float rawRoll  = (atan2(ay, az) * 180.0f / PI) - mpuBaseRoll;
+          float rawPitch = (atan2(-ax, sqrt(ay * ay + az * az)) * 180.0f / PI) - mpuBasePitch;
+          // Wrap Roll/Pitch cleanly into [-180, 180]
+          while (rawRoll > 180.0f) rawRoll -= 360.0f;
+          while (rawRoll < -180.0f) rawRoll += 360.0f;
+          while (rawPitch > 180.0f) rawPitch -= 360.0f;
+          while (rawPitch < -180.0f) rawPitch += 360.0f;
+
+          // Smooth low-pass filter to remove vibration jitter while keeping tilt response fast (~150ms)
+          currentTotalAccel = currentTotalAccel * 0.55f + normAccel * 0.45f;
+          currentLeanAngle  = currentLeanAngle  * 0.55f + rawLean   * 0.45f;
+          currentRoll       = currentRoll       * 0.55f + rawRoll   * 0.45f;
+          currentPitch      = currentPitch      * 0.55f + rawPitch  * 0.45f;
+
+          // Stationary deadband: when module is resting flat & not rotating, hold clean 0.0° and 1.00g
+          if (gyroMag < 0.12f) {
+            if (currentLeanAngle < 2.5f) {
+              currentLeanAngle = 0.0f;
+              currentRoll = 0.0f;
+              currentPitch = 0.0f;
+            }
+            if (currentTotalAccel >= 8.8f && currentTotalAccel <= 10.8f) {
+              currentTotalAccel = 9.80665f;
+            }
+          }
         }
       }
     } else {
-      currentTotalAccel = 9.8;
-      currentRoll = 0.0;
-      currentPitch = 0.0;
-      currentLeanAngle = 0.0;
+      currentTotalAccel = 9.80665f;
+      currentRoll = 0.0f;
+      currentPitch = 0.0f;
+      currentLeanAngle = 0.0f;
     }
 
-    // ── Crash & Tilt Detection Logic (Instantaneous & Accurate) ─────────────
-    // Parked/bench tilt: >= 45.0° | Running lean limit: >= 40.0° (Street & Sport limit) | Impact: >= 3.0g
-    float totalG = currentTotalAccel / 9.80665;
-    bool isImpactCrash = (currentTotalAccel >= ACCEL_THRESHOLD || totalG >= 3.0);
-    bool isSevereTilt  = (currentLeanAngle >= 45.0 && currentTotalAccel >= 3.5);
-    bool isRidingCrash = (engineRunning && currentLeanAngle >= 40.0 && currentTotalAccel >= 3.5);
+    // ── Crash & Tilt Detection Logic (3-Sample Confirmed = ~150ms, Glitch-Proof) ──
+    // Parked/bench tilt: >= 45.0° | Running lean limit: >= 40.0° | Impact: >= 3.0g (29.4 m/s²)
+    float totalG = currentTotalAccel / 9.80665f;
+    bool isImpactCrash = (mpuReadingValid && (currentTotalAccel >= ACCEL_THRESHOLD || totalG >= 3.0f));
+    bool isSevereTilt  = (mpuReadingValid && currentLeanAngle >= 45.0f && currentTotalAccel >= 3.5f);
+    bool isRidingCrash = (mpuReadingValid && engineRunning && currentLeanAngle >= 40.0f && currentTotalAccel >= 3.5f);
 
-    // Instant detection — triggers immediately when tilted past motorcycle safety limits
     bool shouldTriggerCrash = isImpactCrash || isSevereTilt || isRidingCrash;
 
-    if (MPU6050_ENABLED && shouldTriggerCrash && !crashDetected) {
-      unsigned long timeSinceLastCrash = millis() - lastCrashTime;
-      if (timeSinceLastCrash >= CRASH_COOLDOWN) {
-        Serial.printf("\r\n[CRASH] 🚨 DETECTED! Accel: %.2fg (%.1f m/s²), Lean: %.1f° (Roll: %.1f°, Pitch: %.1f°) | Engine: %s\r\n",
-                      totalG, currentTotalAccel, currentLeanAngle, currentRoll, currentPitch,
-                      engineRunning ? "RUNNING" : "STOPPED");
-        triggerCrashShutdown(totalG, currentLeanAngle);
+    if (MPU6050_ENABLED && shouldTriggerCrash) {
+      consecutiveTiltCrashCount++;
+      if (consecutiveTiltCrashCount >= 3 && !crashDetected) {
+        unsigned long timeSinceLastCrash = millis() - lastCrashTime;
+        if (timeSinceLastCrash >= CRASH_COOLDOWN) {
+          Serial.printf("\r\n[CRASH] 🚨 DETECTED! Accel: %.2fg (%.1f m/s²), Lean: %.1f° (Roll: %.1f°, Pitch: %.1f°) | Engine: %s\r\n",
+                        totalG, currentTotalAccel, currentLeanAngle, currentRoll, currentPitch,
+                        engineRunning ? "RUNNING" : "STOPPED");
+          triggerCrashShutdown(totalG, currentLeanAngle);
+          consecutiveTiltCrashCount = 0;
+        }
       }
+    } else {
+      consecutiveTiltCrashCount = 0;
     }
 
     // Auto-restore when vehicle is upright and stable (keep crashDetected latched for at least 15s so dashboard always displays the Crash Alert!)
@@ -1140,7 +1243,7 @@ void loop() {
     int vibReading = digitalRead(vibrationSensorPin);
     const char* antiTheftStatus = antiTheftArmed ? (sirenActive ? "🚨 ALARM" : ((millis() - lastSirenStopTime < SIREN_SETTLE_MS) ? "⏳ SETTLING" : "🛡️ ARMED")) : (engineRunning ? "🔓 RIDING" : "⏳ ARMING");
     Serial.printf("[SENSORS] Accel: %.2fg | Lean: %.1f° | Speed: %.1f kph | VibPin(GPIO%d): %s | AntiTheft: %s %s\r\n", 
-                  currentTotalAccel, abs(currentRoll), currentSpeed,
+                  currentTotalAccel / 9.80665f, currentLeanAngle, currentSpeed,
                   vibrationSensorPin, vibReading ? "HIGH" : "LOW",
                   antiTheftStatus,
                   MPU6050_ENABLED ? "" : "(MPU6050 BYPASSED)");
@@ -1650,6 +1753,97 @@ void logTheftToFirebase(String location) {
     Serial.printf("[FIREBASE] ✗ Theft /alerts write failed: %d\r\n", alertCode);
   }
   http2.end();
+}
+
+// ── MPU6050 I2C Register Health Check, Auto-Recovery & Baseline Calibration ──
+static uint8_t readMpuReg(uint8_t reg, bool &ok) {
+  Wire.beginTransmission(mpuI2cAddr);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) {
+    ok = false;
+    return 0;
+  }
+  if (Wire.requestFrom((int)mpuI2cAddr, 1) != 1) {
+    ok = false;
+    return 0;
+  }
+  ok = true;
+  return Wire.read();
+}
+
+bool checkMPU6050Health() {
+  bool ok1 = false, ok2 = false;
+  uint8_t pwrMgmt1    = readMpuReg(0x6B, ok1); // PWR_MGMT_1: bit 6 (0x40) = SLEEP
+  uint8_t accelConfig = readMpuReg(0x1C, ok2); // ACCEL_CONFIG: bits 4:3 = 0x18 for ±16g
+  if (!ok1 || !ok2) return false;
+  if (pwrMgmt1 & 0x40) return false;           // Chip reset into SLEEP mode after brownout
+  if ((accelConfig & 0x18) != 0x18) return false; // Range reset from ±16g to ±2g (causes 8x false accel!)
+  return true;
+}
+
+bool recoverMPU6050() {
+  Serial.println("[MPU6050] 🔄 I2C/Register fault detected — re-initializing MPU6050...");
+  Wire.end();
+  delay(15);
+  Wire.begin(21, 22);
+  Wire.setClock(100000);
+  Wire.setTimeOut(50);
+  delay(20);
+  if (mpu.begin(mpuI2cAddr)) {
+    mpu.setAccelerometerRange(MPU6050_RANGE_16_G);
+    mpu.setGyroRange(MPU6050_RANGE_2000_DEG);
+    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);
+    Serial.println("[MPU6050] ✅ Recovered successfully (±16g active)");
+    return true;
+  }
+  Serial.println("[MPU6050] ❌ Recovery attempt failed — will retry");
+  return false;
+}
+
+void calibrateMPU6050Baseline() {
+  Serial.println("[MPU6050] 🧭 Calibrating resting baseline orientation (keep module still)...");
+  float sumAx = 0.0f, sumAy = 0.0f, sumAz = 0.0f;
+  int validCount = 0;
+
+  for (int i = 0; i < 30; i++) {
+    sensors_event_t a, g, t;
+    if (mpu.getEvent(&a, &g, &t)) {
+      float mag = sqrt(a.acceleration.x * a.acceleration.x +
+                       a.acceleration.y * a.acceleration.y +
+                       a.acceleration.z * a.acceleration.z);
+      if (!isnan(mag) && mag >= 6.0f && mag <= 14.0f) {
+        sumAx += a.acceleration.x;
+        sumAy += a.acceleration.y;
+        sumAz += a.acceleration.z;
+        validCount++;
+      }
+    }
+    delay(10);
+  }
+
+  if (validCount >= 10) {
+    float avgAx = sumAx / validCount;
+    float avgAy = sumAy / validCount;
+    float avgAz = sumAz / validCount;
+    float mag = sqrt(avgAx * avgAx + avgAy * avgAy + avgAz * avgAz);
+    if (mag >= 6.0f) {
+      mpuBaseGravity = mag;
+      mpuBaseUx = avgAx / mag;
+      mpuBaseUy = avgAy / mag;
+      mpuBaseUz = avgAz / mag;
+      mpuBaseRoll  = atan2(avgAy, avgAz) * 180.0f / PI;
+      mpuBasePitch = atan2(-avgAx, sqrt(avgAy * avgAy + avgAz * avgAz)) * 180.0f / PI;
+      mpuCalibrated = true;
+      currentTotalAccel = 9.80665f;
+      currentRoll = 0.0f;
+      currentPitch = 0.0f;
+      currentLeanAngle = 0.0f;
+      Serial.printf("[MPU6050] ✅ Baseline calibrated (%d samples) | Gravity: %.2f m/s² | Zeroed to 0.0°\r\n",
+                    validCount, mpuBaseGravity);
+      return;
+    }
+  }
+  Serial.println("[MPU6050] ⚠️ Calibration skipped (unstable reads) — using default upright axis");
 }
 
 void triggerCrashShutdown(float impact, float roll) {
