@@ -1764,7 +1764,7 @@ const setupFirebaseListeners = () => {
         !isInitialLiveCrashCheck &&
         mpuObj &&
         liveTotalAccel >= 3.5 &&
-        (liveLeanDeg >= 45.0 || (Boolean(liveData.engineRunning) && liveLeanDeg >= 40.0) || (liveTotalAccel / 9.80665) >= 3.0)
+        (liveLeanDeg >= 40.0 || (liveTotalAccel / 9.80665) >= 3.0)
       );
 
       if (typeof liveData.crashDetected !== 'undefined' || isLiveSevereTiltOrImpact) {

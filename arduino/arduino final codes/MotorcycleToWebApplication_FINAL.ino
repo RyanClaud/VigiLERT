@@ -1082,11 +1082,20 @@ void loop() {
           while (rawPitch > 180.0f) rawPitch -= 360.0f;
           while (rawPitch < -180.0f) rawPitch += 360.0f;
 
-          // Smooth low-pass filter to remove vibration jitter while keeping tilt response fast (~150ms)
-          currentTotalAccel = currentTotalAccel * 0.55f + normAccel * 0.45f;
-          currentLeanAngle  = currentLeanAngle  * 0.55f + rawLean   * 0.45f;
-          currentRoll       = currentRoll       * 0.55f + rawRoll   * 0.45f;
-          currentPitch      = currentPitch      * 0.55f + rawPitch  * 0.45f;
+          // Fast adaptive response: adopt large tilt changes immediately (zero multi-loop HTTP lag!),
+          // and lightly smooth small steady-state jitter
+          if (fabs(rawLean - currentLeanAngle) >= 4.0f) {
+            currentLeanAngle = rawLean;
+            currentRoll      = rawRoll;
+            currentPitch     = rawPitch;
+          } else {
+            currentLeanAngle = currentLeanAngle * 0.40f + rawLean  * 0.60f;
+            currentRoll      = currentRoll      * 0.40f + rawRoll  * 0.60f;
+            currentPitch     = currentPitch     * 0.40f + rawPitch * 0.60f;
+          }
+          currentTotalAccel = (fabs(normAccel - currentTotalAccel) >= 3.0f)
+            ? normAccel
+            : (currentTotalAccel * 0.40f + normAccel * 0.60f);
 
           // Stationary deadband: when module is resting flat & not rotating, hold clean 0.0° and 1.00g
           if (gyroMag < 0.12f) {
@@ -1108,29 +1117,56 @@ void loop() {
       currentLeanAngle = 0.0f;
     }
 
-    // ── Crash & Tilt Detection Logic (3-Sample Confirmed = ~150ms, Glitch-Proof) ──
-    // Parked/bench tilt: >= 45.0° | Running lean limit: >= 40.0° | Impact: >= 3.0g (29.4 m/s²)
+    // ── Crash Detection Logic: Based on 3D Lean Angle >= 40.0° (any side) or Impact >= 3.0g ──
+    // Performs fast 50ms inline 2-sample verification right here so HTTP loop duration NEVER delays detection!
     float totalG = currentTotalAccel / 9.80665f;
     bool isImpactCrash = (mpuReadingValid && (currentTotalAccel >= ACCEL_THRESHOLD || totalG >= 3.0f));
-    bool isSevereTilt  = (mpuReadingValid && currentLeanAngle >= 45.0f && currentTotalAccel >= 3.5f);
-    bool isRidingCrash = (mpuReadingValid && engineRunning && currentLeanAngle >= 40.0f && currentTotalAccel >= 3.5f);
+    bool isLeanCrash   = (mpuReadingValid && currentLeanAngle >= 40.0f && currentTotalAccel >= 3.5f);
 
-    bool shouldTriggerCrash = isImpactCrash || isSevereTilt || isRidingCrash;
+    if (MPU6050_ENABLED && (isImpactCrash || isLeanCrash) && !crashDetected) {
+      unsigned long timeSinceLastCrash = millis() - lastCrashTime;
+      if (timeSinceLastCrash >= CRASH_COOLDOWN) {
+        // Inline 50ms glitch-proof burst verify (2 extra healthy I2C reads 25ms apart)
+        int confirmedChecks = 1;
+        for (int c = 0; c < 2; c++) {
+          delay(25);
+          if (!checkMPU6050Health()) break;
+          sensors_event_t ca, cg, ct;
+          if (!mpu.getEvent(&ca, &cg, &ct)) break;
+          float cmag = sqrt(ca.acceleration.x * ca.acceleration.x +
+                            ca.acceleration.y * ca.acceleration.y +
+                            ca.acceleration.z * ca.acceleration.z);
+          if (isnan(cmag) || cmag < 3.5f || cmag > 160.0f) break;
+          float cNormAccel = cmag * (9.80665f / (mpuBaseGravity > 5.0f ? mpuBaseGravity : 9.80665f));
+          float cLean = 0.0f;
+          if (mpuCalibrated) {
+            float cdot = (ca.acceleration.x / cmag) * mpuBaseUx +
+                         (ca.acceleration.y / cmag) * mpuBaseUy +
+                         (ca.acceleration.z / cmag) * mpuBaseUz;
+            if (cdot > 1.0f) cdot = 1.0f;
+            if (cdot < -1.0f) cdot = -1.0f;
+            cLean = acos(cdot) * 180.0f / PI;
+          } else {
+            float cr = atan2(ca.acceleration.y, ca.acceleration.z) * 180.0f / PI;
+            float cp = atan2(-ca.acceleration.x, sqrt(ca.acceleration.y * ca.acceleration.y + ca.acceleration.z * ca.acceleration.z)) * 180.0f / PI;
+            cLean = max(fabs(cr), fabs(cp));
+          }
+          if (cLean >= 40.0f || cNormAccel >= ACCEL_THRESHOLD || (cNormAccel / 9.80665f) >= 3.0f) {
+            confirmedChecks++;
+            currentLeanAngle = cLean;
+            currentTotalAccel = cNormAccel;
+            totalG = cNormAccel / 9.80665f;
+          }
+        }
 
-    if (MPU6050_ENABLED && shouldTriggerCrash) {
-      consecutiveTiltCrashCount++;
-      if (consecutiveTiltCrashCount >= 3 && !crashDetected) {
-        unsigned long timeSinceLastCrash = millis() - lastCrashTime;
-        if (timeSinceLastCrash >= CRASH_COOLDOWN) {
-          Serial.printf("\r\n[CRASH] 🚨 DETECTED! Accel: %.2fg (%.1f m/s²), Lean: %.1f° (Roll: %.1f°, Pitch: %.1f°) | Engine: %s\r\n",
-                        totalG, currentTotalAccel, currentLeanAngle, currentRoll, currentPitch,
+        if (confirmedChecks >= 3) {
+          Serial.printf("\r\n[CRASH] 🚨 DETECTED! Lean: %.1f° (>= 40.0° limit) | Accel: %.2fg (%.1f m/s²) | Engine: %s\r\n",
+                        currentLeanAngle, totalG, currentTotalAccel,
                         engineRunning ? "RUNNING" : "STOPPED");
           triggerCrashShutdown(totalG, currentLeanAngle);
           consecutiveTiltCrashCount = 0;
         }
       }
-    } else {
-      consecutiveTiltCrashCount = 0;
     }
 
     // Auto-restore when vehicle is upright and stable (keep crashDetected latched for at least 15s so dashboard always displays the Crash Alert!)
@@ -1138,7 +1174,7 @@ void loop() {
       bool isUpright = (currentLeanAngle < 25.0 && currentTotalAccel >= 6.0 && currentTotalAccel <= 14.0);
       if (isUpright) {
         consecutiveUprightCount++;
-        if (consecutiveUprightCount >= 10) { // 10 consecutive upright readings (500ms) after 15s latch
+        if (consecutiveUprightCount >= 2) { // 2 consecutive upright checks after 15s latch (fast clear even with HTTP loops)
           crashDetected = false;
           consecutiveUprightCount = 0;
           consecutiveTiltCrashCount = 0;
