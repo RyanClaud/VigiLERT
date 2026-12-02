@@ -1712,8 +1712,23 @@ bool sendSMS(String phoneNumber, String message) {
   Serial.printf("[GSM] Pre-send check | %s | %s\r\n", csq.c_str(), creg.c_str());
 
   if (creg.indexOf(",1") == -1 && creg.indexOf(",5") == -1) {
-    Serial.println("[GSM] ❌ SIM is NOT registered on cellular network! Check SIM card, antenna, and 4V/2A power supply.");
-    return false;
+    // Try forcing automatic carrier selection once before giving up
+    sendATCommand("AT+COPS=0", "OK", 2500);
+    delay(1500);
+    creg = sendATCommand("AT+CREG?", "OK", 1000);
+    creg.replace("\r", " "); creg.replace("\n", " "); creg.trim();
+    if (creg.indexOf(",1") == -1 && creg.indexOf(",5") == -1) {
+      if (creg.indexOf(",3") != -1) {
+        Serial.println("[GSM] ❌ Carrier DENIED SIM registration (+CREG: 0,3)!");
+        Serial.println("[GSM]    Cause: SIM card inside GSM module is either unregistered (SIM Reg Act), expired/deactivated, or 4G-only (e.g. DITO) on a 2G SIM800L.");
+        Serial.println("[GSM]    Fix: Insert an active, registered Globe/TM (2G-compatible) SIM with SMS load.");
+      } else if (creg.indexOf(",2") != -1) {
+        Serial.println("[GSM] ❌ SIM is still searching for 2G signal (+CREG: 0,2) — check GSM antenna or move near window.");
+      } else {
+        Serial.println("[GSM] ❌ SIM is NOT registered on cellular network (" + creg + ") — check SIM seating, antenna, and 4V/2A power.");
+      }
+      return false;
+    }
   }
 
   // 2. Enable verbose SMS errors, GSM-7 charset, and SMS Text Mode (and consume each OK cleanly!)
@@ -1837,6 +1852,7 @@ void sendSMSToAllContacts(String message, String alertType) {
 
   // Manual JSON parsing — scan for every "phone" field in the response
   // Firebase returns: {"key1":{"name":"...","phone":"...","relationship":"..."},...}
+  int validContactsFound = 0;
   int sentCount = 0;
   int pos = 0;
 
@@ -1868,6 +1884,7 @@ void sendSMSToAllContacts(String message, String alertType) {
     }
 
     if (phone.length() >= 10) {
+      validContactsFound++;
       Serial.printf("[SMS] 📱 Sending %s alert to %s (%s)...\r\n",
                     alertType.c_str(), contactName.c_str(), phone.c_str());
       bool sent = sendSMS(phone, message);
@@ -1883,10 +1900,12 @@ void sendSMSToAllContacts(String message, String alertType) {
     pos = valueEnd + 1;
   }
 
-  if (sentCount == 0) {
+  if (validContactsFound == 0) {
     Serial.println("[SMS] ⚠️ No valid phone numbers found in contacts");
+  } else if (sentCount == 0) {
+    Serial.printf("[SMS] ❌ Found %d valid contact(s), but 0 SMS sent (check [GSM] error above)\r\n", validContactsFound);
   } else {
-    Serial.printf("[SMS] ✅ Alert sent to %d contact(s)\r\n", sentCount);
+    Serial.printf("[SMS] ✅ Alert sent to %d/%d contact(s)\r\n", sentCount, validContactsFound);
   }
 }
 
