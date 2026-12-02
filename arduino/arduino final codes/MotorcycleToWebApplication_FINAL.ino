@@ -99,7 +99,7 @@ uint64_t getEpochTimestamp();
 // GPS speed
 float currentSpeed = 0.0;
 unsigned long lastGPSUpdate = 0;
-const unsigned long GPS_UPDATE_INTERVAL = 500;  // Update every 500ms
+const unsigned long GPS_UPDATE_INTERVAL = 200;  // Fast 200ms polling for zero-lag NMEA speed updates
 
 // ✅ NEW: Trip tracking
 struct TripData {
@@ -704,11 +704,24 @@ void loop() {
     gps.encode(gpsSerial.read());
   }
   if (millis() - lastGPSUpdate >= GPS_UPDATE_INTERVAL) {
-    if (gps.speed.isValid()) {
+    if (!engineRunning) {
+      currentSpeed = 0.0;
+    } else if (gps.speed.isValid() && gps.speed.age() < 2500) {
       float rawSpeed = gps.speed.kmph();
-      const float GPS_SPEED_DEADBAND = 0.5; // Reduced from 3.0 to 0.5 km/h for true low-speed accuracy!
-      currentSpeed = (rawSpeed > GPS_SPEED_DEADBAND) ? rawSpeed : 0.0;
-    } else {
+      if (rawSpeed > 220.0) rawSpeed = currentSpeed; // Reject impossible NMEA spike
+      // Smart hysteresis deadband: 1.5 kph from rest to block parked drift, 0.5 kph while moving
+      float deadband = (currentSpeed < 2.0) ? 1.5 : 0.5;
+      if (rawSpeed < deadband) {
+        currentSpeed = (currentSpeed < 4.0) ? 0.0 : (currentSpeed * 0.35);
+        if (currentSpeed < 1.0) currentSpeed = 0.0;
+      } else if (currentSpeed < 0.5) {
+        currentSpeed = rawSpeed;
+      } else {
+        // Adaptive zero-lag EMA: fast 0.80 response during accel/braking, 0.60 at steady cruise
+        float alpha = (fabs(rawSpeed - currentSpeed) >= 4.0) ? 0.80 : 0.60;
+        currentSpeed = alpha * rawSpeed + (1.0 - alpha) * currentSpeed;
+      }
+    } else if (gps.speed.age() >= 3000) {
       currentSpeed = 0.0;
     }
     // Debug GPS status every 5 seconds
@@ -1884,7 +1897,7 @@ void sendLiveToFirebase() {
 
   uint64_t timestamp = getEpochTimestamp();
 
-  StaticJsonDocument<512> doc;
+  StaticJsonDocument<768> doc;
   doc["engineRunning"] = engineRunning;
   doc["timestamp"]     = timestamp;
 
@@ -1914,21 +1927,28 @@ void sendLiveToFirebase() {
   doc["antiTheftArmed"]   = antiTheftArmed;
   doc["vibrationSensor"]  = digitalRead(vibrationSensorPin);
   doc["relayStatus"]      = (digitalRead(relayPin) == RELAY_ENGINE_ON) ? "ON" : "OFF";
-  doc["speed"]            = currentSpeed;
 
-  if (gps.location.isValid()) {
+  bool hasFreshGpsLock = gps.location.isValid() && gps.location.age() < 5000 &&
+                         (gps.location.lat() != 0.0 || gps.location.lng() != 0.0);
+  if (hasFreshGpsLock) {
     lastValidLat = gps.location.lat();
     lastValidLng = gps.location.lng();
     doc["locationLat"] = gps.location.lat();
     doc["locationLng"] = gps.location.lng();
+    doc["speed"]       = currentSpeed;
     doc["gpsValid"]    = true;
+    doc["gpsSource"]   = "module";
   } else {
-    doc["locationLat"] = 0.0;
-    doc["locationLng"] = 0.0;
+    // Do NOT overwrite locationLat, locationLng, or speed when NEO-6M has no fix
+    // so Phone GPS Auto-Fallback speed & coordinates remain intact on /live!
     doc["gpsValid"]    = false;
+    if (!engineRunning) {
+      doc["speed"]     = 0.0;
+    }
   }
-  // Always send satellite count and chars processed for diagnostics
-  doc["gpsSatellites"]   = gps.satellites.isValid() ? (int)gps.satellites.value() : 0;
+  // Always send satellite count, HDOP precision, and chars processed for diagnostics
+  doc["gpsSatellites"]     = gps.satellites.isValid() ? (int)gps.satellites.value() : 0;
+  doc["gpsHdop"]           = gps.hdop.isValid() ? (gps.hdop.hdop()) : 0.0;
   doc["gpsCharsProcessed"] = (int)gps.charsProcessed();
 
   String payload;
@@ -1939,7 +1959,8 @@ void sendLiveToFirebase() {
   http.setTimeout(500);  // Fast timeout
   http.begin(firebaseHost + livePath);
   http.addHeader("Content-Type", "application/json");
-  http.PUT(payload);
+  // Use PATCH instead of PUT so Phone GPS fallback fields are preserved when NEO-6M has no lock
+  http.PATCH(payload);
   http.end();
 
   // Update engineControl path (lightweight — just engine state)

@@ -286,70 +286,23 @@ function computeMetersBetween(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
-// Track previous phone position and timestamp for high-accuracy speed
-let lastPhoneWatchPos = null;
-let lastPhoneWatchTime = null;
-let lastPhoneWatchAcc = 999;
-
-function computeAccuratePhoneSpeed(coords, timestamp) {
-  const accuracy = typeof coords.accuracy === 'number' ? coords.accuracy : 999;
-
-  // Reject coarse Wi-Fi / cell-tower triangulation fixes (> 30m error radius) for speed
-  if (accuracy > 30) {
-    return 0.0;
-  }
-
-  // Method A: Prefer native GPS Doppler speed (m/s -> km/h) when reported by mobile chipset
-  if (coords.speed !== null && coords.speed !== undefined && !isNaN(coords.speed)) {
-    const kmh = coords.speed * 3.6;
-    // Apply 3.5 km/h stationary deadband to suppress indoor/standing GPS speed jitter
-    return kmh >= 3.5 ? Math.round(kmh * 10) / 10 : 0.0;
-  }
-
-  // Method B: Fallback Haversine delta ONLY when accuracy is very tight (<= 15m)
-  // and displacement clearly exceeds combined horizontal uncertainty Circle of Confusion
-  const now = timestamp || Date.now();
-  if (accuracy <= 15 && lastPhoneWatchPos && lastPhoneWatchTime && lastPhoneWatchAcc <= 15) {
-    const dtSeconds = (now - lastPhoneWatchTime) / 1000;
-    if (dtSeconds >= 1.5 && dtSeconds <= 12) {
-      const distM = computeMetersBetween(
-        lastPhoneWatchPos.lat, lastPhoneWatchPos.lng,
-        coords.latitude, coords.longitude
-      );
-      const minMovementThreshold = Math.max(8.0, (accuracy + lastPhoneWatchAcc) * 0.75);
-      if (distM >= minMovementThreshold) {
-        const calculatedKmh = (distM / dtSeconds) * 3.6;
-        if (calculatedKmh >= 4.0 && calculatedKmh <= 150) {
-          return Math.round(calculatedKmh * 10) / 10;
-        }
-      }
-    }
-  }
-  return 0.0;
-}
-
-// Start continuous phone location watch (powers automatic fallback)
+// Start continuous phone location watch (zero-cache live GNSS; speed filtered centrally in Dashboard via gpsSpeedFilter)
 const startPhoneLocationWatch = () => {
   if (!navigator.geolocation || phoneWatchId !== null) return;
-  
+
   phoneWatchId = navigator.geolocation.watchPosition(
     (position) => {
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
-      const speedKmh = computeAccuratePhoneSpeed(position.coords, position.timestamp);
-      
-      lastPhoneWatchPos = { lat, lng };
-      lastPhoneWatchTime = position.timestamp || Date.now();
-      lastPhoneWatchAcc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
       phoneLocation.value = { lat, lng };
-      
-      // Auto-fallback: if motorcycle GPS module has no fix, use phone location and speed!
+
+      // Auto-fallback: if motorcycle GPS module has no fix, forward live GNSS fix to Dashboard
       if (!hasModuleFix.value || gpsSource.value === 'phone') {
-        emit('update-location', { 
-          lat, 
-          lng, 
-          speed: speedKmh,
-          source: (gpsSource.value === 'phone' ? 'phone' : 'phone_auto_fallback') 
+        emit('update-location', {
+          lat,
+          lng,
+          position,
+          source: (gpsSource.value === 'phone' ? 'phone' : 'phone_auto_fallback')
         });
         updateLocationBySource();
       }
@@ -357,7 +310,7 @@ const startPhoneLocationWatch = () => {
     (err) => {
       console.warn('[LocationSection] Geolocation watch error:', err);
     },
-    { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
 };
 
@@ -438,19 +391,14 @@ const getUserLocation = (silent = true) => {
     (position) => {
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
-      const speedKmh = computeAccuratePhoneSpeed(position.coords, position.timestamp);
-      
-      lastPhoneWatchPos = { lat, lng };
-      lastPhoneWatchTime = position.timestamp || Date.now();
-      lastPhoneWatchAcc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
       phoneLocation.value = { lat, lng };
-      
-      // Emit the new location and speed to parent component
-      emit('update-location', { 
-        lat, 
-        lng, 
-        speed: speedKmh,
-        source: (gpsSource.value === 'phone' ? 'phone' : 'phone_auto_fallback') 
+
+      // Emit the live GNSS fix to parent component (processed centrally by gpsSpeedFilter)
+      emit('update-location', {
+        lat,
+        lng,
+        position,
+        source: (gpsSource.value === 'phone' ? 'phone' : 'phone_auto_fallback')
       });
       
       // Update location based on current source
@@ -490,7 +438,7 @@ const getUserLocation = (silent = true) => {
     {
       enableHighAccuracy: true,
       timeout: 10000,
-      maximumAge: 5000
+      maximumAge: 0
     }
   );
 };

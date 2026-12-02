@@ -315,28 +315,41 @@
 
           <!-- Card 1: Current Speed -->
           <div
-            @click="isOverSpeed && openAlertModal({ type: 'speed', message: '⚡ Speed Limit Exceeded!', details: `Current speed (${currentSpeedText}) exceeds your ${speedLimit} km/h limit.`, time: new Date().toLocaleTimeString(), severity: 'warning', timestamp: Date.now() })"
+            @click="isOverSpeed ? openAlertModal({ type: 'speed', message: '⚡ Speed Limit Exceeded!', details: `Current speed (${currentSpeedText}) exceeds your ${speedLimit} km/h limit.`, time: new Date().toLocaleTimeString(), severity: 'warning', timestamp: Date.now() }) : openSpeedDataTab()"
             :class="[
-              isOverSpeed ? 'cursor-pointer hover:scale-[1.03]' : '',
-              'h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
+              'cursor-pointer hover:scale-[1.02] h-full min-h-[138px] rounded-2xl p-4 border-2 flex flex-col justify-between transition-all duration-300',
               isOverSpeed
                 ? 'bg-red-500/20 border-red-500/70 animate-pulse'
                 : 'bg-[#061B2B]/90 border-white/10 hover:border-[#7091E6]/50'
             ]"
           >
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-1">
               <div :class="['w-9 h-9 rounded-xl flex items-center justify-center', isOverSpeed ? 'bg-red-500/25 text-red-400' : 'bg-blue-500/15 text-[#7091E6]']">
                 <span class="material-icons text-xl">speed</span>
               </div>
-              <span :class="['w-2.5 h-2.5 rounded-full', isOverSpeed ? 'bg-red-400 animate-ping' : 'bg-blue-400']"></span>
+              <div class="flex items-center gap-1.5">
+                <span
+                  v-if="speedCalibrationPct !== 0"
+                  class="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 border border-blue-400/30"
+                >
+                  {{ speedCalibrationPct > 0 ? '+' : '' }}{{ speedCalibrationPct }}%
+                </span>
+                <span
+                  v-else-if="gpsDiagnostics.accuracyM !== null"
+                  class="text-[9px] font-semibold px-1.5 py-0.5 rounded-md bg-white/5 text-white/55"
+                >
+                  ±{{ gpsDiagnostics.accuracyM }}m
+                </span>
+                <span :class="['w-2.5 h-2.5 rounded-full', isOverSpeed ? 'bg-red-400 animate-ping' : 'bg-blue-400']"></span>
+              </div>
             </div>
             <div class="mt-2">
               <p class="text-[11px] font-semibold text-white/55">Current Speed</p>
-              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5', isOverSpeed ? 'text-red-400' : 'text-white']">
+              <p :class="['text-lg sm:text-xl font-black tracking-tight truncate mt-0.5 tabular-nums', isOverSpeed ? 'text-red-400' : 'text-white']">
                 {{ currentSpeedText }}
               </p>
               <p class="text-[11px] text-white/45 truncate mt-0.5">
-                {{ isOverSpeed ? 'Over speed limit!' : `Limit: ${speedLimit} km/h` }}
+                {{ isOverSpeed ? 'Over speed limit!' : `Limit: ${speedLimit} km/h • Tap to calibrate` }}
               </p>
             </div>
           </div>
@@ -507,6 +520,7 @@
             :speedLimit="speedLimit"
             :speedHistory="speedHistory"
             @overspeed="handleOverspeed"
+            @calibration-changed="handleSpeedCalibrationChanged"
           />
         </div>
       </div>
@@ -932,6 +946,13 @@ import {
   sendMobilePushNotification
 } from '../utils/pushNotifications';
 import { reverseGeocodeLocation } from '../utils/reverseGeocode';
+import {
+  processPhoneGpsFix,
+  processHardwareGpsSpeed,
+  applySpeedCalibration,
+  speedCalibrationPct,
+  gpsDiagnostics
+} from '../utils/gpsSpeedFilter';
 
 const authStore = useAuthStore();
 
@@ -945,6 +966,23 @@ const alcoholSubtitle = ref('No alcohol detected');
 const currentSpeed = ref(0);
 const speedHistory = ref([]);
 const speedLimit = ref(80); // Default value
+
+const openSpeedDataTab = () => {
+  activeTab.value = 'Speed Data';
+  nextTick(() => {
+    const el = document.getElementById('map');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+};
+
+const handleSpeedCalibrationChanged = () => {
+  if (motorcyclePaired.value && !engineRunning.value) {
+    currentSpeed.value = 0;
+    return;
+  }
+  const raw = gpsDiagnostics.value.rawSpeedKmh || 0;
+  currentSpeed.value = applySpeedCalibration(raw);
+};
 
 const speedBarColor = computed(() => {
   const pct = speedLimit.value / 120;
@@ -1628,7 +1666,13 @@ const setupFirebaseListeners = () => {
       if (hasHardwareFix) {
         location.value = { lat: rawLat, lng: rawLng };
         const rawSpeed = parseFloat(liveData.speed) || 0;
-        currentSpeed.value = (rawSpeed < 2.5 || !liveData.engineRunning) ? 0 : rawSpeed;
+        const hdopVal = liveData.gpsHdop ? Number(liveData.gpsHdop) : null;
+        const hwProcessed = processHardwareGpsSpeed(rawSpeed, {
+          engineRunning: Boolean(liveData.engineRunning),
+          satellites: Number(liveData.gpsSatellites || 0),
+          accuracyM: hdopVal && hdopVal > 0 ? hdopVal * 2.5 : null
+        });
+        currentSpeed.value = hwProcessed.speed;
         speedHistory.value.push(currentSpeed.value);
         if (speedHistory.value.length > 10) speedHistory.value.shift();
         isOverSpeed.value = currentSpeed.value > speedLimit.value;
@@ -2131,44 +2175,16 @@ const startGPSSpeedMonitoring = (silent = true) => {
     (position) => {
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
-      const rawSpeed = position.coords.speed; // Speed in meters per second
-      const accuracy = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
+      const forceZero = Boolean(motorcyclePaired.value && !engineRunning.value);
 
-      let finalSpeed = 0;
+      // Process through unified zero-lag GNSS Doppler + adaptive EMA filter (deduplicated across watchers)
+      const processed = processPhoneGpsFix(position, { forceZero });
+      if (processed.duplicate) return;
 
-      // CRITICAL ANTI-FALSE-ALARM:
-      // 1. If horizontal accuracy > 30m (indoor Wi-Fi / cell-tower jump), speed is 0.0 km/h
-      if (accuracy <= 30) {
-        // 2. Prefer native GPS Doppler speed (m/s -> km/h) when reported by mobile chipset
-        if (rawSpeed !== null && rawSpeed !== undefined && !isNaN(rawSpeed)) {
-          const dopplerKmh = rawSpeed * 3.6;
-          // Apply 3.5 km/h stationary deadband to eliminate indoor / standing drift
-          finalSpeed = dopplerKmh >= 3.5 ? Math.round(dopplerKmh * 10) / 10 : 0;
-        } else if (accuracy <= 15 && lastPhoneSpeedPos && lastPhoneSpeedTime && lastPhoneSpeedAcc <= 15) {
-          // 3. Fallback Haversine delta ONLY when accuracy is very tight (<= 15m)
-          const dtSeconds = ((position.timestamp || Date.now()) - lastPhoneSpeedTime) / 1000;
-          if (dtSeconds >= 1.5 && dtSeconds <= 12) {
-            const dM = computeDistanceKm(lastPhoneSpeedPos.lat, lastPhoneSpeedPos.lng, lat, lng) * 1000;
-            const minMoveM = Math.max(8.0, (accuracy + lastPhoneSpeedAcc) * 0.75);
-            if (dM >= minMoveM) {
-              const calcKmh = (dM / dtSeconds) * 3.6;
-              if (calcKmh >= 4.0 && calcKmh <= 150) {
-                finalSpeed = Math.round(calcKmh * 10) / 10;
-              }
-            }
-          }
-        }
-      }
-
-      // 4. If motorcycle module is connected & paired, but its engine is OFF, clamp phone fallback speed to 0
-      // (prevents false speed readings while bike is parked on a bench or during thesis defense demo)
-      if (motorcyclePaired.value && !engineRunning.value) {
-        finalSpeed = 0;
-      }
-
+      const finalSpeed = processed.speed;
       lastPhoneSpeedPos = { lat, lng };
-      lastPhoneSpeedTime = position.timestamp || Date.now();
-      lastPhoneSpeedAcc = accuracy;
+      lastPhoneSpeedTime = processed.timestamp;
+      lastPhoneSpeedAcc = processed.accuracy;
 
       // Only take Phone GPS location & speed if hardware GPS module has NO 3D lock
       if (!hasHardwareGpsFix.value) {
@@ -2176,7 +2192,7 @@ const startGPSSpeedMonitoring = (silent = true) => {
         currentSpeed.value = finalSpeed;
         speedHistory.value.push(finalSpeed);
         if (speedHistory.value.length > 10) speedHistory.value.shift();
-        
+
         // Require 2 consecutive overspeed readings to prevent single-sample GPS spikes from triggering false alarms
         if (finalSpeed > speedLimit.value) {
           consecutiveOverspeedReadings++;
@@ -2201,6 +2217,8 @@ const startGPSSpeedMonitoring = (silent = true) => {
             locationLat: lat,
             locationLng: lng,
             speed: finalSpeed,
+            rawGpsSpeed: processed.rawSpeed,
+            gpsAccuracy: Math.round(processed.accuracy),
             phoneTimestamp: Date.now(),
             gpsSource: 'phone_auto_fallback'
           };
@@ -2215,7 +2233,7 @@ const startGPSSpeedMonitoring = (silent = true) => {
       console.warn('[DASHBOARD] GPS speed monitoring notice:', error.message);
       if (!silent) stopGPSSpeedMonitoring();
     },
-    { enableHighAccuracy: true, maximumAge: 1000, timeout: 8000 }
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
 };
 
@@ -2523,14 +2541,33 @@ const endTripSessionAndSave = async () => {
 
 // Handle location update from GPS (with automatic fallback for location & speed)
 const handleLocationUpdate = async (newLocation) => {
+  const forceZero = Boolean(motorcyclePaired.value && !engineRunning.value);
+
   if (newLocation.lat && newLocation.lng) {
     // If hardware GPS module has NO 3D satellite fix, automatically use Phone GPS for location and speed!
     if (!hasHardwareGpsFix.value || newLocation.source === 'phone') {
       location.value = { lat: newLocation.lat, lng: newLocation.lng };
-      if (typeof newLocation.speed !== 'undefined') {
+
+      if (newLocation.position) {
+        const processed = processPhoneGpsFix(newLocation.position, { forceZero });
+        if (processed.duplicate) {
+          // Already processed by startGPSSpeedMonitoring — skip redundant speed overwrite & Firebase write
+          return;
+        }
+        const phoneSpd = processed.speed;
+        currentSpeed.value = phoneSpd;
+        speedHistory.value.push(phoneSpd);
+        if (speedHistory.value.length > 10) speedHistory.value.shift();
+        isOverSpeed.value = phoneSpd > speedLimit.value;
+        if (engineRunning.value || phoneSpd >= 5) {
+          updateTripStatistics(phoneSpd);
+        }
+      } else if (typeof newLocation.speed !== 'undefined') {
         let phoneSpd = Math.max(0, Number(newLocation.speed) || 0);
-        if (phoneSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) {
+        if (phoneSpd < 2.0 || forceZero) {
           phoneSpd = 0;
+        } else {
+          phoneSpd = applySpeedCalibration(phoneSpd);
         }
         currentSpeed.value = phoneSpd;
         speedHistory.value.push(phoneSpd);
@@ -2545,17 +2582,21 @@ const handleLocationUpdate = async (newLocation) => {
       recordTripPoint(newLocation.lat, newLocation.lng, currentSpeed.value, newLocation.source || 'phone');
     }
   }
-  
-  // Non-destructive update in Firebase so engineRunning, mpu6050, antiTheftArmed are preserved
+
+  // Non-destructive update in Firebase so engineRunning, mpu6050, antiTheftArmed & ESP32 heartbeat timestamp are preserved
   try {
     const locationRef = dbRef(database, `helmet_public/${userId.value}/live`);
-    await update(locationRef, {
+    const patch = {
       locationLat: newLocation.lat,
       locationLng: newLocation.lng,
       speed: currentSpeed.value || 0,
-      timestamp: Date.now(),
+      phoneTimestamp: Date.now(),
       gpsSource: newLocation.source || 'phone'
-    });
+    };
+    if (!motorcyclePaired.value) {
+      patch.timestamp = Date.now();
+    }
+    await update(locationRef, patch);
     
     alerts.value.unshift({
       type: 'success',

@@ -1656,7 +1656,7 @@ const setupFirebaseListeners = () => {
     engineRunning.value = Boolean(d.engineRunning) && motorcyclePaired.value;
 
     const rawSpd = Number(d.speed) || 0;
-    const spd = (rawSpd < 3.5 || (motorcyclePaired.value && !engineRunning.value)) ? 0 : rawSpd;
+    const spd = (rawSpd < 1.5 || (motorcyclePaired.value && !engineRunning.value)) ? 0 : rawSpd;
     currentSpeed.value = spd;
     const wasOver = isOverSpeed.value;
     isOverSpeed.value = spd > speedLimit.value;
