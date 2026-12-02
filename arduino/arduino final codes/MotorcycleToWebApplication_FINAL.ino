@@ -226,6 +226,7 @@ int consecutiveVibrations = 0;
 // The ISR pulse accumulator captures EVERY bounce even during blocking HTTP calls.
 volatile int isrPulseCount = 0;
 volatile unsigned long lastIsrPulseMicros = 0;
+volatile bool sirenActive = false;
 
 void IRAM_ATTR onVibration() {
   if (sirenActive) return; // Ignore buzzer's own mechanical/electrical vibrations while siren is active
@@ -264,7 +265,6 @@ void IRAM_ATTR onVibration() {
 enum BuzzerMode { BUZZER_OFF, BUZZER_SIREN };
 volatile BuzzerMode buzzerMode = BUZZER_OFF;
 
-volatile bool sirenActive = false;
 unsigned long sirenStartTime = 0;
 const unsigned long SIREN_DURATION = 15000; // 15 seconds per trigger
 TaskHandle_t sirenTaskHandle = NULL;
@@ -660,7 +660,6 @@ void loop() {
           Serial.printf("[ANTI-THEFT] Alert cooldown active (%lu s remaining)\r\n",
                         (THEFT_ALERT_COOLDOWN - (now - lastTheftAlert)) / 1000);
         }
-      }
       }
     }
   } else if (!engineRunning && !antiTheftArmed && newPulses > 0) {
